@@ -1,11 +1,137 @@
-// /api 라우터. 단계 2에서는 읽기 전용 상태 조회만 둔다(업무 API는 단계 4에서 추가).
-import { send } from './http.js';
-import { loadSource } from './db.js';
+// /api 라우터. 요청 본문은 허용된 '의도' 필드만 받는다(판정 필드가 오면 400, C3).
+import { createHash, randomUUID } from 'node:crypto';
+import { send, readJson, HttpError } from './http.js';
+import { query, tx } from './db.js';
+import * as W from './workflow.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function allowOnly(body, keys) {
+  const extra = Object.keys(body).filter((k) => !keys.includes(k));
+  if (extra.length) throw new HttpError(400, 'BAD_INPUT', `허용되지 않은 입력 항목: ${extra.join(', ')}`, { fields: extra });
+}
+const str = (v, name, max = 2000) => {
+  if (v == null) return '';
+  if (typeof v !== 'string' || v.length > max) throw new HttpError(400, 'BAD_INPUT', `${name} 형식이 올바르지 않습니다.`);
+  return v;
+};
+
+function sessionId(req) {
+  const sid = req.headers['x-session-id'];
+  if (!sid || !UUID.test(sid)) throw new HttpError(401, 'NO_SESSION', '작업공간 정보가 없습니다. 새로 시작합니다.');
+  return sid;
+}
+
+// 쓰기 공통: 세션 잠금 → 멱등 키 확인 → 처리 → 최신 상태 응답을 한 트랜잭션에서.
+async function write(req, res, sid, body, fn) {
+  const key = req.headers['idempotency-key'];
+  if (key && (typeof key !== 'string' || key.length > 100)) throw new HttpError(400, 'BAD_INPUT', '처리 식별자 형식이 올바르지 않습니다.');
+  const hash = createHash('sha256').update(`${req.method} ${req.url} ${JSON.stringify(body)}`).digest('hex');
+  const out = await tx(async (c) => {
+    await W.lockSession(c, sid);
+    if (key) {
+      const prev = await c.query('SELECT request_hash, response FROM idempotency_keys WHERE session_id = $1 AND key = $2', [sid, key]);
+      if (prev.rowCount) {
+        if (prev.rows[0].request_hash !== hash) throw new HttpError(422, 'IDEMPOTENCY_MISMATCH', '같은 처리 식별자로 다른 요청을 보냈습니다.');
+        return { ...prev.rows[0].response, replayed: true };
+      }
+    }
+    const result = await fn(c);
+    const response = { ok: true, result, state: W.publicState(await W.compute(c, sid), sid) };
+    if (key) await c.query('INSERT INTO idempotency_keys (session_id, key, request_hash, response) VALUES ($1,$2,$3,$4)', [sid, key, hash, response]);
+    return response;
+  });
+  return send(res, 200, out);
+}
 
 export async function handleApi(req, res, pathname) {
-  if (req.method === 'GET' && pathname === '/api/source-summary') {
-    const s = await loadSource();
-    return send(res, 200, { dataset: s.dataset, as_of: s.as_of, agencies: s.agencies.length, rebates: s.rebates.length, deposits: s.deposits.length });
+  try {
+    const m = req.method;
+    if (m === 'GET' && pathname === '/api/source-summary') {
+      const s = await W.source();
+      return send(res, 200, { dataset: s.dataset, as_of: s.as_of, agencies: s.agencies.length, rebates: s.rebates.length, deposits: s.deposits.length });
+    }
+
+    // 작업공간 발급·복원: 보낸 ID가 있으면 이어 쓰고, 없거나 모르는 ID면 새로 만든다.
+    if (m === 'POST' && pathname === '/api/session') {
+      const body = await readJson(req);
+      allowOnly(body, ['session_id']);
+      let sid = typeof body.session_id === 'string' && UUID.test(body.session_id) ? body.session_id : null;
+      let restored = false;
+      if (sid) restored = (await query('UPDATE sessions SET last_seen = now() WHERE session_id = $1', [sid])).rowCount > 0;
+      if (!restored) { sid = randomUUID(); await query('INSERT INTO sessions (session_id) VALUES ($1)', [sid]); }
+      const state = await tx(async (c) => W.publicState(await W.compute(c, sid), sid));
+      return send(res, 200, { ok: true, restored, state });
+    }
+
+    const sid = sessionId(req);
+
+    if (m === 'GET' && pathname === '/api/state') {
+      const state = await tx(async (c) => { await W.lockSession(c, sid); return W.publicState(await W.compute(c, sid), sid); });
+      return send(res, 200, { ok: true, state });
+    }
+
+    if (m === 'POST' && pathname === '/api/requests') {
+      const body = await readJson(req);
+      allowOnly(body, ['unit_ids', 'bulk']);
+      return await write(req, res, sid, body, async (c) => {
+        let ids = Array.isArray(body.unit_ids) ? body.unit_ids.filter((x) => typeof x === 'string') : [];
+        if (body.bulk === 'team') {
+          const s = await W.compute(c, sid);
+          ids = s.checks.filter((x) => x.period_ym === W.THIS_MONTH && x.pending_count && x.required === '영업지원팀').map((x) => x.unit_id);
+        }
+        if (!ids.length || ids.length > 500) throw new HttpError(400, 'BAD_INPUT', '요청을 만들 단위를 지정하세요.');
+        return W.createRequests(c, sid, ids);
+      });
+    }
+
+    if (m === 'POST' && pathname === '/api/requests/batch') {
+      const body = await readJson(req);
+      allowOnly(body, ['action', 'request_ids', 'note']);
+      if (!['team_approve', 'handoff', 'mock_paid'].includes(body.action)) throw new HttpError(400, 'BAD_INPUT', '일괄 처리할 수 없는 처리입니다.');
+      if (!Array.isArray(body.request_ids) || !body.request_ids.length || body.request_ids.length > 500) throw new HttpError(400, 'BAD_INPUT', '처리할 요청을 지정하세요.');
+      return await write(req, res, sid, body, (c) => W.batch(c, sid, body.action, body.request_ids.map(String), str(body.note, 'note')));
+    }
+
+    let mm = pathname.match(/^\/api\/requests\/(PR-\d{3,})\/actions$/);
+    if (m === 'POST' && mm) {
+      const body = await readJson(req);
+      allowOnly(body, ['action', 'note', 'expected_version', 'cause']);
+      if (typeof body.action !== 'string') throw new HttpError(400, 'BAD_INPUT', '처리 종류를 지정하세요.');
+      if (body.expected_version != null && !Number.isInteger(body.expected_version)) throw new HttpError(400, 'BAD_INPUT', '버전 형식이 올바르지 않습니다.');
+      return await write(req, res, sid, body, (c) => W.act(c, sid, mm[1], body.action, { note: str(body.note, 'note'), expectedVersion: body.expected_version, cause: body.cause ? str(body.cause, 'cause', 20) : undefined }));
+    }
+
+    mm = pathname.match(/^\/api\/requests\/(PR-\d{3,})\/evidence\/([a-z]+-\d+)$/);
+    if (m === 'PATCH' && mm) {
+      const body = await readJson(req);
+      allowOnly(body, ['status', 'expected_version']);
+      return await write(req, res, sid, body, (c) => W.setEvidence(c, sid, mm[1], mm[2], body.status, body.expected_version));
+    }
+
+    if (m === 'POST' && pathname === '/api/changes') {
+      const body = await readJson(req);
+      allowOnly(body, ['agency_id', 'field', 'new_value', 'effective_date', 'changed_by', 'reason']);
+      const f = Object.fromEntries(['agency_id', 'field', 'new_value', 'effective_date', 'changed_by', 'reason'].map((k) => [k, str(body[k], k, 300)]));
+      return await write(req, res, sid, body, (c) => W.recordChange(c, sid, f));
+    }
+
+    if (m === 'POST' && pathname === '/api/letters') {
+      const body = await readJson(req);
+      allowOnly(body, ['agency_id', 'body']);
+      return await write(req, res, sid, body, (c) => W.saveLetter(c, sid, str(body.agency_id, 'agency_id', 20), str(body.body, 'body', 20000)));
+    }
+
+    if (m === 'POST' && pathname === '/api/reset') {
+      const body = await readJson(req);
+      allowOnly(body, []);
+      return await write(req, res, sid, body, (c) => W.resetSession(c, sid));
+    }
+
+    return send(res, 404, { error: 'NOT_FOUND', reason: '없는 API입니다.' });
+  } catch (e) {
+    if (e instanceof HttpError) return send(res, e.status, { error: e.code, reason: e.reason, ...e.extra });
+    if (e.code === '23505') return send(res, 409, { error: 'RULE_BLOCKED', reason: '이미 다른 요청에 담긴 장려금입니다.' }); // 부분 UNIQUE 위반
+    throw e;
   }
-  return send(res, 404, { error: 'NOT_FOUND', reason: '없는 API입니다.' });
 }

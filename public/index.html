@@ -10,6 +10,7 @@
     <header class="top">
       <strong>영업지원 코파일럿</strong>
       <span class="muted">Corevia Cosmetics · 대리점 판매장려금 · 기준일 2026-07-01 <span class="tag assume" title="가상기업 기준일. 실제 오늘 날짜가 아닙니다.">가정</span></span>
+      <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
     </header>
     <div class="layout">
       <nav class="side" aria-label="메뉴">
@@ -27,7 +28,8 @@
           <span class="tag mock">모의</span> 시연용 처리
         </div>
       </nav>
-      <main id="view" tabindex="-1"><p class="muted">자료를 불러오는 중…</p></main>
+      <div class="mainwrap"><div id="notice" class="notice" role="alert" hidden></div>
+      <main id="view" tabindex="-1"><p class="muted">자료를 불러오는 중…</p></main></div>
       <aside class="copilot" aria-label="AI 코파일럿">
         <div class="cp-head">
           <strong>AI 코파일럿</strong>

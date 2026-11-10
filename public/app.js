@@ -19,119 +19,116 @@ const TERMS = {
 const term = (easy, word) => `${easy}(<abbr title="${esc(TERMS[word])}">${word}</abbr>)`;
 
 const AS_OF = '2026-07-01';
-let D, AG, G, CHECKS, FLAGS; // AG = 원본 + 변경 이력(모의)을 반영한 현재 거래처 정보
+// 화면이 쓰는 값은 모두 서버가 rules.js로 확정한 상태(STATE)에서 온다. 브라우저는 그리기·입력만 한다(C2).
+let D, AG, G, CHECKS, FLAGS, STATE;
 const agency = (id) => AG.find((a) => a.agency_id === id);
 
-// ---------- 거래처 정보 변경 이력(모의 추가 자료, 원본 CSV는 그대로) ----------
-const CHG = 'w07.changes.v1';
-function loadChanges() { try { return JSON.parse(localStorage.getItem(CHG)) || []; } catch { return []; } }
-function saveChanges(c) { try { localStorage.setItem(CHG, JSON.stringify(c)); } catch { alert('브라우저 저장소를 쓸 수 없어 저장하지 못했습니다.'); } }
-function recompute() {
-  AG = applyChanges(D.agencies, loadChanges(), AS_OF);
-  G = relatedGroups(AG);
-  CHECKS = monthlyChecks(AG, D.rebates);
-  FLAGS = depositFlags(AG, D.deposits);
-}
-const unitSummary = (ids) => [...new Set(ids.map((id) => {
-  const c = CHECKS.find((x) => x.period_ym === THIS_MONTH && x.members.includes(id));
-  return c ? `${c.unit_id}(${c.members.join('·')}) ${krw(c.total_krw)} → ${c.required}` : `${id} 6월 장려금 없음`;
-}))];
+// ---------- 서버 API ----------
+const SID_KEY = 'w07.session';
+let SID = null;
+try { SID = localStorage.getItem(SID_KEY); } catch {}
+class ApiError extends Error { constructor(status, code, reason, extra) { super(reason); Object.assign(this, { status, code, reason, extra }); } }
+const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
-function recordChange(f) {
-  const before = { ...agency(f.agency_id) };
-  const watch = [...new Set([f.agency_id, ...(G.groupOf.get(f.agency_id)?.members || [])])];
-  const beforeUnits = unitSummary(watch);
-  const beforeChecks = CHECKS;
-  const change = { change_id: `CH-${String(loadChanges().length + 1).padStart(3, '0')}`, ...f, old_value: before[f.field], recorded_at: new Date().toISOString() };
-  saveChanges([...loadChanges(), change]);
-  recompute();
-  const watchAfter = [...new Set([...watch, ...(G.groupOf.get(f.agency_id)?.members || [])])];
-  const rechecked = [], notify = [];
-  for (const r of loadReqs()) {
-    const why = staleReason(r, CHECKS);
-    if (!why || ['재검토 필요', '취소'].includes(r.status)) continue;
-    if (POST_HANDOFF.includes(r.status)) notify.push(`${r.request_id}(${why})`);
-    else if (act(r.request_id, 'flag_recheck', `${change.change_id} 정보 변경: ${why}`)) rechecked.push(r.request_id);
-  }
-  // Q3: 적용일 이후 귀속월의 지급 완료분 중 판정이 바뀐 건(환수 여부는 사람이 판단)
-  const post_review = f.effective_date > AS_OF ? [] : postReview(beforeChecks, CHECKS, f.effective_date.slice(0, 7));
-  change.impact = { before: beforeUnits, after: unitSummary(watchAfter), rechecked, notify_accounting: notify, post_review, pending_effective: f.effective_date > AS_OF };
-  saveChanges(loadChanges().map((c) => (c.change_id === change.change_id ? change : c)));
-  return change;
+async function api(method, path, body, { key, timeout = 20000 } = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (SID) headers['x-session-id'] = SID;
+  if (key) headers['idempotency-key'] = key;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  let r;
+  try {
+    r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
+  } catch {
+    throw new ApiError(0, 'NETWORK', method === 'GET' ? '자료를 불러오지 못했습니다.' : '서버 처리 결과를 확인하지 못했습니다. 최신 상태를 다시 불러와 처리 여부를 확인해 주세요.');
+  } finally { clearTimeout(timer); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(r.status, j.error || 'ERROR', j.reason || '요청을 처리하지 못했습니다.', j);
+  return j;
 }
+
+function applyState(st) {
+  STATE = st;
+  SID = st.session_id;
+  try { localStorage.setItem(SID_KEY, SID); } catch {}
+  D = st.source;
+  AG = st.agencies;
+  const groupOf = new Map();
+  for (const g of st.groups) for (const id of g.members) groupOf.set(id, g);
+  G = { groups: st.groups, groupOf };
+  CHECKS = st.checks;
+  FLAGS = st.flags;
+  setConn('ok');
+}
+
+function setConn(kind) {
+  const el = $('#conn');
+  if (!el) return;
+  const t = { ok: ['ok', `서버 확정 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 동기화 · 시연 작업공간${STATE?.dataset === 'sample' ? ' · 합성 시험 데이터' : ''}`], wait: ['wait', '서버 연결 중…'], down: ['down', '서버 연결 안 됨 · 저장되지 않습니다'] }[kind];
+  el.className = `conn ${t[0]}`;
+  el.textContent = t[1];
+}
+
+function notify(msg, kind = 'bad', html = false) {
+  const el = $('#notice');
+  if (!msg) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  el.className = `notice ${kind}`;
+  el.innerHTML = `${html ? msg : esc(msg)} <button type="button" class="ghost" data-close-notice="1">닫기</button>`;
+}
+
+// 서버 오류를 사용자 문구로. 오래된 화면이면 최신 상태를 다시 불러온다.
+async function handleError(e) {
+  if (!(e instanceof ApiError)) { notify(`처리 중 오류가 발생했습니다: ${e.message}`); return; }
+  if (e.code === 'NO_SESSION') { await startSession(true); notify('작업공간을 찾을 수 없어 새로 시작했습니다.', 'warn'); return; }
+  if (e.code === 'BATCH_FAILED') {
+    notify(`${esc(e.reason)}<ul>${(e.extra.failures || []).map((f) => `<li>${esc(f.request_id)}: ${esc(f.reason)}</li>`).join('')}</ul>`, 'warn', true);
+    return;
+  }
+  if (e.code === 'STALE') { notify(e.reason, 'warn'); await refresh(); return; }
+  if (e.code === 'NETWORK' || e.status === 503) { setConn('down'); notify(`${e.reason} 입력한 내용은 화면에 그대로 남겨 두었습니다.`); return; }
+  notify(e.reason, e.code === 'RULE_BLOCKED' ? 'warn' : 'bad');
+}
+
+let busy = false;
+// 쓰기 공통: 버튼 잠금 → 서버 처리 → 서버가 돌려준 확정 상태로 다시 그리기
+async function run(btn, fn, okMsg) {
+  if (busy) return null;
+  busy = true;
+  const label = btn?.textContent;
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const out = await fn();
+    applyState(out.state);
+    keepPlace(route);
+    notify(okMsg ? (typeof okMsg === 'function' ? okMsg(out.result) : okMsg) : '', 'ok');
+    return out;
+  } catch (e) {
+    if (btn?.isConnected) { btn.disabled = false; btn.textContent = label; }
+    await handleError(e);
+    return null;
+  } finally { busy = false; }
+}
+const post = (path, body) => api('POST', path, body, { key: newKey() });
+async function refresh() { try { applyState((await api('GET', '/api/state')).state); keepPlace(route); } catch (e) { await handleError(e); } }
+
+// 같은 화면을 다시 그릴 때 스크롤·포커스 위치를 되살린다(합의 T7).
+function keepPlace(render) {
+  const view = $('#view');
+  const top = view.scrollTop, winTop = window.scrollY;
+  const focusId = document.activeElement?.id;
+  render(true);
+  view.scrollTop = top;
+  window.scrollTo(0, winTop);
+  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
+}
+
+const loadChanges = () => STATE.changes;
+const loadCases = () => STATE.letters;
+const loadReqs = () => STATE.requests;
 const unitOf = (id) => G.groupOf.get(id)?.group_id || id;
-
-// ---------- 소명 요청 저장(모의, 이 브라우저에만 저장) ----------
-const STORE = 'w07.cases.v1';
-function loadCases() { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; } }
-function saveCases(c) { try { localStorage.setItem(STORE, JSON.stringify(c)); } catch { alert('브라우저 저장소를 쓸 수 없어 저장하지 못했습니다.'); } }
-function addCase(agencyId, body) {
-  const cases = loadCases();
-  const id = `CS-${String(cases.length + 1).padStart(3, '0')}`;
-  cases.push({ case_id: id, agency_id: agencyId, unit_id: unitOf(agencyId), body, history: [{ at: new Date().toISOString(), note: '소명 요청서 저장(발송은 모의)' }] });
-  saveCases(cases);
-  return id;
-}
-
-// ---------- 지급 요청(모의, 이 브라우저에만 저장) ----------
-const REQ = 'w07.requests.v1';
-function loadReqs() { try { return JSON.parse(localStorage.getItem(REQ)) || []; } catch { return []; } }
-function saveReqs(r) { try { localStorage.setItem(REQ, JSON.stringify(r)); } catch { alert('브라우저 저장소를 쓸 수 없어 저장하지 못했습니다.'); } }
-
-// 요청하는 순간의 판단 근거를 그대로 남긴다(나중에 '당시 무엇을 보고 승인했는지' 확인용).
-function snapshotOf(c) {
-  const g = G.groups.find((x) => x.group_id === c.unit_id);
-  return {
-    taken_at: new Date().toISOString(),
-    data_source: D.source_dir,
-    rule: `월 합산 ${LIMIT_KRW.toLocaleString('ko-KR')}원 이하 ${TEAM} 전결, 초과 ${EXEC} 승인 / 관련자 합산(approval_authority_policy.md)`,
-    assumption: '월 기준 = 정산 귀속월(period_ym)',
-    agencies: c.members.map((id) => ({ ...agency(id) })),
-    group_links: g ? g.links : [],
-    rows: c.rows.map((r) => ({ rebate_id: r.rebate_id, agency_id: r.agency_id, rebate_amount_krw: won(r.rebate_amount_krw) })),
-    total_krw: c.total_krw,
-    required: c.required,
-    deposit_flags: FLAGS.filter((f) => c.members.includes(f.agency_id)).map((f) => ({ deposit_id: f.deposit_id, agency_id: f.agency_id, bank_account_no: f.bank_account_no, account_owners: f.account_owners })),
-    past_mismatch: CHECKS.filter((x) => x.unit_id === c.unit_id && x.mismatch).map((x) => x.period_ym),
-  };
-}
-function createRequests(units) {
-  const reqs = loadReqs();
-  const blocked = blockedRebateIds(reqs);
-  let n = 0;
-  for (const c of units) {
-    const rows = c.rows.filter((r) => r.approval_status === '미지급');
-    if (!rows.length || rows.some((r) => blocked.has(r.rebate_id))) continue;
-    const at = new Date().toISOString();
-    const snapshot = snapshotOf(c);
-    const status = initialStatus(snapshot);
-    reqs.push({
-      request_id: `PR-${String(reqs.length + 1).padStart(3, '0')}`, unit_id: c.unit_id, members: c.members, period_ym: c.period_ym,
-      rebate_ids: rows.map((r) => r.rebate_id), total_krw: c.total_krw, required: c.required, status,
-      snapshot, evidence: status === '소명 대기' ? requiredEvidence(snapshot) : [], cause: null,
-      history: [{ at, from: null, to: status, action: 'create', note: status === '소명 대기' ? '정황 있음 → 소명 회신 전까지 상신·승인 보류' : '지급 요청 작성 · 근거 저장' }],
-    });
-    n++;
-  }
-  saveReqs(reqs);
-  return n;
-}
-function act(requestId, action, note = '') {
-  const reqs = loadReqs();
-  const i = reqs.findIndex((r) => r.request_id === requestId);
-  try { reqs[i] = transition(reqs[i], action, { at: new Date().toISOString(), note }); } catch (e) { alert(e.message); return false; }
-  // Q4: 인계 시 수취계좌 = 요청 당시 등록 정산계좌(실제 지급계좌를 확인한 것이 아님)
-  if (action === 'handoff') reqs[i].payees = reqs[i].snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: reqs[i].snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
-  saveReqs(reqs);
-  return true;
-}
-function updateReq(requestId, fn) {
-  const reqs = loadReqs();
-  const r = reqs.find((x) => x.request_id === requestId);
-  fn(r);
-  saveReqs(reqs);
-}
 const evidenceLeft = (r) => (r.evidence || []).filter((e) => e.status !== '받음').length;
+const reqForRebate = (rid) => STATE.requests.find((r) => r.status !== '취소' && r.rebate_ids.includes(rid));
 const ACTION_LABEL = {
   receive_reply: '증빙 확인 완료 → 보류 해제', request_more: '소명 보완 요청', team_approve: '팀 승인(전결)', team_reject: '반려', submit_exec: '임원에게 상신', exec_approve: '임원 승인 회신(모의)', exec_reject: '임원 반려 회신(모의)', handoff: '회계팀에 지급 준비 인계', mock_paid: '지급 처리 결과 기록(모의 회신)', mock_failed: '지급 실패 회신(모의)', acct_reject: '회계 반려(모의)', reprocess: '재처리 후 다시 승인 상태로', withdraw: '요청 취소(새 판정으로 다시 작성)',
 };
@@ -173,6 +170,22 @@ function draftLetter(agencyId) {
 }
 
 // ---------- 화면 ----------
+function progressStats() {
+  const reqs = STATE.requests.filter((r) => r.status !== '취소');
+  const pendingRows = D.rebates.filter((r) => r.period_ym === THIS_MONTH && r.approval_status === '미지급');
+  const notYet = pendingRows.filter((r) => !reqForRebate(r.rebate_id)).length;
+  const count = (sts) => reqs.filter((r) => sts.includes(r.status)).length;
+  const items = [
+    ['요청 전(장려금 건)', `${notYet}건`],
+    ['소명 대기·재검토', `${count(['소명 대기', '재검토 필요'])}건`],
+    ['승인 대기(요청)', `${count(['작성됨', '회신 확인', '내부 검토 완료', '임원 승인 대기', '반려'])}건`],
+    ['승인·인계 대기', `${count(['승인'])}건`],
+    ['회계 인계(모의)', `${count(['회계 인계', '지급 처리 기록(모의)', '지급 실패(모의)'])}건`],
+  ];
+  return `<div class="stats">${items.map(([k, v]) => `<div class="stat"><span class="muted">${k}</span><b>${v}</b></div>`).join('')}</div>
+    <p class="muted">요청 수는 지급 요청 단위, '요청 전'은 장려금 건 단위입니다. 승인·인계는 실제 지급 완료가 아닙니다.</p>`;
+}
+
 function home() {
   const now = CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count);
   const exec = now.filter((c) => c.required === EXEC);
@@ -182,10 +195,10 @@ function home() {
   const flagAgencies = [...new Set(FLAGS.map((f) => f.agency_id))];
   const cases = loadCases();
   const todos = [
-    ...exec.map((c) => `<div class="todo bad"><div class="body"><div class="title">${esc(c.unit_id)} 관련자 그룹 6월 장려금은 임원 승인으로 올려야 합니다</div>
+    ...exec.map((c) => `<div class="todo bad"><div class="body"><div class="title">${esc(c.unit_id)} 관련자 그룹 6월 장려금은 임원 승인 대상입니다 · 소명·증빙 확인 후 상신</div>
       ${agencyNames(c.members)} · ${c.rows.length}건 합계 <b>${krw(c.total_krw)}</b> ${tag('derived')}<br>
       <span class="muted">한 곳씩 보면 각각 200만 원 이하지만, ${term('같은 사람·주소·계좌로 묶인 거래처', '관련자')}는 합산합니다. 합계가 200만 원을 넘어 ${term('팀 자체 승인', '전결')}이 아니라 영업임원 승인이 필요합니다.</span></div>
-      <div><a class="btn" href="#/payout">임원 상신 준비</a> <a class="btn ghost" href="#/issues">근거 보기</a></div></div>`),
+      <div><a class="btn" href="#/payout">소명·증빙 확인하기</a> <a class="btn ghost" href="#/issues">근거 보기</a></div></div>`),
     ...pastUnits.map((u) => {
       const ms = past.filter((c) => c.unit_id === u);
       return `<div class="todo warn"><div class="body"><div class="title">${esc(u)} 과거 ${ms.length}개월 승인 기록이 규정과 다릅니다(불일치 의심)</div>
@@ -197,13 +210,15 @@ function home() {
       ${FLAGS.filter((f) => f.agency_id === id).map((f) => `${esc(f.deposit_id)} ${esc(f.deposit_date)} → ${esc(f.bank_account_no)}(${f.account_owners.map(ag).join('·')} 등록계좌)`).join('<br>')} ${tag('src')}<br>
       <span class="muted">${term('물건값을 보낸 계좌', '회수계좌')}이므로 장려금 수취계좌로 단정하지 않습니다. 소명 요청에 포함하세요.</span></div>
       <a class="btn ghost" href="#/agency/${esc(id)}">거래처 보기</a></div>`),
-    `<div class="todo ok"><div class="body"><div class="title">나머지 6월 지급 대기 ${team.reduce((s, c) => s + c.pending_count, 0)}건은 팀 자체 승인(전결) 범위입니다</div>
+    `<div class="todo ok"><div class="body"><div class="title">원본 기준 나머지 6월 지급 대기 ${team.reduce((s, c) => s + c.pending_count, 0)}건은 팀 자체 승인(전결) 범위입니다</div>
       거래처(또는 그룹)별 월 합계가 모두 200만 원 이하 ${tag('derived')}</div><a class="btn ghost" href="#/payout">지급 요청하기</a></div>`,
   ];
   const pending = D.rebates.filter((r) => r.period_ym === THIS_MONTH && r.approval_status === '미지급');
   return `<h1>이번 달 할 일</h1><p class="muted">2026년 6월 ${term('실적 기준 월', '귀속월')} 장려금 지급 전 확인할 일 ${tag('assume')} 기준일 2026-07-01에 미지급인 6월분을 '이번 달' 지급 대상으로 봅니다.</p>
     ${todos.join('')}
-    <h2>한눈에 보기</h2>
+    <h2>작업 진행 현황 ${tag('mock')}</h2>
+    ${progressStats()}
+    <h2>원본 기준 한눈에 보기</h2>
     <div class="stats">
       <div class="stat"><span class="muted">6월 지급 대기</span><b>${pending.length}건</b>${krw(pending.reduce((s, r) => s + won(r.rebate_amount_krw), 0))} ${tag('src')}</div>
       <div class="stat"><span class="muted">팀 자체 승인 가능</span><b>${team.reduce((s, c) => s + c.pending_count, 0)}건</b>${tag('derived')}</div>
@@ -217,15 +232,16 @@ function agenciesView(q = '') {
   const rows = AG.filter((a) => !q || [a.agency_id, a.agency_name, a.representative_name].some((v) => v.includes(q)));
   return `<h1>거래처·장려금</h1><p class="muted">대리점 ${AG.length}곳 ${tag('src')} · 그룹은 ${term('관련 거래처', '관련자')} 규칙으로 계산 ${tag('derived')}</p>
     <div class="filters"><label class="sr" for="q">검색</label><input id="q" value="${esc(q)}" placeholder="ID·상호·대표자 검색"></div>
-    <table><thead><tr><th>ID</th><th>상호</th><th>대표자</th><th>관련자 그룹</th><th class="num">6월 장려금</th><th>상태</th></tr></thead><tbody>
+    <table><thead><tr><th>ID</th><th>상호</th><th>대표자</th><th>관련자 그룹</th><th class="num">6월 장려금</th><th>원본 지급 상태</th><th>현재 요청 ${tag('mock')}</th></tr></thead><tbody>
     ${rows.map((a) => {
       const r = june.get(a.agency_id);
       const g = G.groupOf.get(a.agency_id);
       return `<tr class="${g ? 'bad' : ''}"><td>${ag(a.agency_id)}</td><td>${esc(a.agency_name)}</td><td>${esc(a.representative_name)}</td>
         <td>${g ? `<span class="pill bad">${g.group_id} (${g.members.length}곳)</span>` : '-'}</td>
         <td class="num">${r ? krw(won(r.rebate_amount_krw)) : '-'}</td>
-        <td>${a.rebate_eligible !== 'True' ? '<span class="pill warn">장려금 대상 아님</span>' : r ? esc(r.approval_status) : '-'}</td></tr>`;
-    }).join('') || '<tr><td colspan="6">검색 결과가 없습니다.</td></tr>'}
+        <td>${a.rebate_eligible !== 'True' ? '<span class="pill warn">장려금 대상 아님</span>' : r ? esc(r.approval_status) : '-'}</td>
+        <td>${(() => { const q = r && reqForRebate(r.rebate_id); return q ? `<span class="pill ${STATUS_PILL[q.status]}">${esc(q.request_id)} ${esc(q.status)}</span>` : '-'; })()}</td></tr>`;
+    }).join('') || '<tr><td colspan="7">검색 결과가 없습니다.</td></tr>'}
     </tbody></table>`;
 }
 
@@ -394,10 +410,9 @@ function payoutView() {
   const waitTeam = reqs.filter((r) => r.required === TEAM && r.status === '작성됨');
   const approved = reqs.filter((r) => r.status === '승인');
   const handed = reqs.filter((r) => r.status === '회계 인계');
-  const btns = (r) => Object.entries(ACTION_LABEL)
-    .filter(([a]) => a !== 'internal_review')
-    .filter(([a]) => { try { transition(r, a, { note: 'x' }); return true; } catch { return false; } })
-    .map(([a, label]) => `<button class="${/reject/.test(a) ? 'ghost' : ''}" data-act="${a}" data-req="${esc(r.request_id)}">${label}</button>`).join(' ');
+  const btns = (r) => r.allowed_actions.filter((a) => !a.form && ACTION_LABEL[a.action])
+    .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${ACTION_LABEL[a.action]}</button>`).join(' ')
+    + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
   return `<h1>지급 요청(상신)</h1>
     <div class="note">지급 요청을 만들면 시스템이 <b>관련 거래처 확인 → 그룹 합산 → 필요한 승인자 결정</b>을 먼저 합니다 ${tag('derived')}.
     200만 원을 넘는 그룹은 팀 자체 승인 버튼이 없고 임원 상신만 할 수 있습니다. 승인된 건만 회계팀으로 넘어갑니다.
@@ -448,12 +463,15 @@ function draftView(id) {
 }
 
 // ---------- 라우터 ----------
-function route() {
+function route(samePage = false) {
   const [, page = '', arg = ''] = location.hash.split('/');
   const view = { '': home, agencies: () => agenciesView(), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || home;
   $('#view').innerHTML = view();
   showCurrent();
   document.querySelectorAll('.side a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === `#/${page}`));
+  document.querySelectorAll('.side a').forEach((a) => (a.getAttribute('href') === `#/${page}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  if (samePage === true) return;
+  notify('');
   $('#view').focus({ preventScroll: true });
   $('#view').scrollTop = 0;
 }
@@ -461,57 +479,53 @@ function route() {
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button');
   if (!t) return;
+  if (t.dataset.closeNotice) return notify('');
   if (t.id === 'mk-case') location.hash = `#/draft/${t.dataset.id}`;
-  if (t.id === 'save-case') { const id = addCase(t.dataset.id, $('#draft').value); location.hash = '#/cases'; say('ai', `${id} 소명 요청서를 저장했습니다. 실제 발송은 되지 않으며, 증빙 접수는 지급 요청에서 관리합니다.`); }
+  if (t.id === 'save-case') {
+    run(t, () => post('/api/letters', { agency_id: t.dataset.id, body: $('#draft').value }), (id) => `${id} 소명 요청서를 저장했습니다(서버 저장). 실제 발송은 되지 않습니다.`)
+      .then((out) => { if (out) location.hash = '#/cases'; });
+  }
   if (t.dataset.ask) ask(t.dataset.ask);
-  if (t.dataset.create) { createRequests(CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.unit_id === t.dataset.create)); route(); }
-  if (t.dataset.bulk) { const n = createRequests(CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count && c.required === TEAM)); say('ai', `팀 자체 승인 대상 ${n}건의 지급 요청을 만들었습니다. 승인은 담당자가 직접 합니다.`); route(); }
-  if (t.dataset.bulkApprove) { loadReqs().filter((r) => r.required === TEAM && r.status === '작성됨').forEach((r) => act(r.request_id, 'team_approve', '일괄 승인')); route(); }
-  if (t.dataset.bulkPaid) { loadReqs().filter((r) => r.status === '회계 인계').forEach((r) => act(r.request_id, 'mock_paid', '회계팀 모의 회신(일괄) · 실제 은행 송금 확인 아님')); route(); }
-  if (t.dataset.bulkHandoff) { loadReqs().filter((r) => r.status === '승인').forEach((r) => act(r.request_id, 'handoff', '회계팀 지급 준비 업무 생성(모의)')); route(); }
+  if (t.dataset.retry) startSession();
+  if (t.dataset.create) run(t, () => post('/api/requests', { unit_ids: [t.dataset.create] }), (r) => (r.created.length ? `${r.created.join(', ')} 요청을 만들었습니다.` : r.skipped.map((x) => x.reason).join(' ')));
+  if (t.dataset.bulk) run(t, () => post('/api/requests', { bulk: 'team' }), (r) => `팀 자체 승인 대상 ${r.created.length}건의 지급 요청을 만들었습니다. 승인은 담당자가 직접 합니다.`);
+  const batchOf = (action, sts, extra = () => true) => loadReqs().filter((r) => sts.includes(r.status) && extra(r)).map((r) => r.request_id);
+  if (t.dataset.bulkApprove) run(t, () => post('/api/requests/batch', { action: 'team_approve', request_ids: batchOf('team_approve', ['작성됨'], (r) => r.required === TEAM), note: '일괄 승인' }), (n) => `${n}건 팀 승인 기록(모의)`);
+  if (t.dataset.bulkHandoff) run(t, () => post('/api/requests/batch', { action: 'handoff', request_ids: batchOf('handoff', ['승인']) }), (n) => `${n}건 회계팀 인계(모의)`);
+  if (t.dataset.bulkPaid) run(t, () => post('/api/requests/batch', { action: 'mock_paid', request_ids: batchOf('mock_paid', ['회계 인계']), note: '회계팀 모의 회신(일괄) · 실제 은행 송금 확인 아님' }), (n) => `${n}건 처리 결과 기록(모의 회신 · 실제 은행 확인 아님)`);
   if (t.dataset.review) {
     const id = t.dataset.review;
     const checked = [...document.querySelectorAll(`[data-review-item="${id}"]:checked`)].map((x) => REVIEW_ITEMS[x.value]);
     const opinion = document.getElementById(`rv-${id}`).value.trim();
-    if (!opinion) { alert('검토 의견을 입력하세요.'); return; }
+    if (!opinion) { notify('검토 의견을 입력하세요.', 'warn'); document.getElementById(`rv-${id}`).focus(); return; }
     const cause = document.getElementById(`cause-${id}`)?.value || '';
-    if (act(id, 'internal_review', `확인: ${checked.join(', ') || '없음'} / 미확인: ${REVIEW_ITEMS.filter((x) => !checked.includes(x)).join(', ') || '없음'}${cause ? ` / 원인 판단: ${cause}` : ''} / 의견: ${opinion}`)) {
-      if (cause) updateReq(id, (r) => { r.cause = { value: cause, note: opinion, at: new Date().toISOString() }; });
-      route();
-    }
+    const r = loadReqs().find((x) => x.request_id === id);
+    const note = `확인: ${checked.join(', ') || '없음'} / 미확인: ${REVIEW_ITEMS.filter((x) => !checked.includes(x)).join(', ') || '없음'}${cause ? ` / 원인 판단: ${cause}` : ''} / 의견: ${opinion}`;
+    run(t, () => post(`/api/requests/${id}/actions`, { action: 'internal_review', note, expected_version: r.version, ...(cause ? { cause } : {}) }), '내부 검토를 기록했습니다.');
   }
-  if (t.dataset.reset && confirm('시연 데이터(변경·지급 요청·소명 요청)를 모두 지울까요? 원본 자료는 그대로입니다.')) {
-    [CHG, REQ, STORE].forEach((k) => { try { localStorage.removeItem(k); } catch {} });
-    recompute(); route();
+  if (t.dataset.reset && confirm('이 작업공간의 시연 데이터(변경·지급 요청·소명 요청)를 모두 지울까요? 다른 사람의 작업공간과 원본 자료는 그대로입니다.')) {
+    run(t, () => post('/api/reset', {}), '이 작업공간을 초기화했습니다.');
   }
   if (t.dataset.act) {
     const a = t.dataset.act;
-    let note = a === 'handoff' ? '회계팀 지급 준비 업무 생성(모의) · 수취계좌 = 요청 당시 등록계좌' : a === 'mock_paid' ? '회계팀 모의 회신 · 실제 은행 송금 확인 아님' : '';
-    const need = TRANSITIONS[a].noteRequired;
-    if (need) { note = prompt(`${need}을(를) 입력하세요`) || ''; if (!note.trim()) return; }
-    if (act(t.dataset.req, a, note)) route();
+    let note = '';
+    if (t.dataset.need) { note = prompt(`${t.dataset.need}을(를) 입력하세요`) || ''; if (!note.trim()) return; }
+    run(t, () => post(`/api/requests/${t.dataset.req}/actions`, { action: a, note, expected_version: Number(t.dataset.ver) }), `${t.dataset.req} ${ACTION_LABEL[a]} 처리했습니다.`);
   }
 });
 document.addEventListener('submit', (e) => {
   if (e.target.id !== 'chg-form') return;
   e.preventDefault();
   const f = { agency_id: $('#chg-agency').value, field: $('#chg-field').value, new_value: $('#chg-new').value.trim(), effective_date: $('#chg-date').value, changed_by: $('#chg-by').value.trim(), reason: $('#chg-reason').value.trim() };
-  if (!f.new_value || !f.reason || !f.changed_by || !f.effective_date) { alert('바꿀 값·적용일·변경자·사유를 모두 입력하세요.'); return; }
-  if (f.new_value === agency(f.agency_id)[f.field]) { alert('현재 값과 같습니다.'); return; }
-  const c = recordChange(f);
-  say('ai', `${esc(c.change_id)} 변경을 기록하고 판정을 다시 계산했습니다. 변경 후: ${c.impact.after.map(esc).join(' / ')}${c.impact.rechecked.length ? ` · 재검토로 돌린 요청: ${c.impact.rechecked.map(esc).join(', ')}` : ''}`);
-  route();
+  if (!f.new_value || !f.reason || !f.changed_by || !f.effective_date) { notify('바꿀 값·적용일·변경자·사유를 모두 입력하세요.', 'warn'); return; }
+  run(e.submitter || e.target.querySelector('button'), () => post('/api/changes', f), (c) => `${c.change_id} 변경을 기록하고 판정을 다시 계산했습니다(서버 확정). 변경 후: ${c.impact.after.join(' / ')}${c.impact.rechecked.length ? ` · 재검토로 돌린 요청: ${c.impact.rechecked.join(', ')}` : ''}`);
 });
 document.addEventListener('change', (e) => {
   if (['chg-agency', 'chg-field'].includes(e.target.id)) showCurrent();
   if (e.target.dataset.ev) {
     const { ev, evReq } = e.target.dataset;
-    updateReq(evReq, (r) => {
-      const item = r.evidence.find((x) => x.id === ev);
-      item.status = e.target.value;
-      r.history.push({ at: new Date().toISOString(), from: r.status, to: r.status, action: 'evidence', note: `증빙 '${item.label}' → ${item.status}` });
-    });
-    route();
+    const r = loadReqs().find((x) => x.request_id === evReq);
+    run(null, () => api('PATCH', `/api/requests/${evReq}/evidence/${ev}`, { status: e.target.value, expected_version: r.version }, { key: newKey() }), '증빙 접수 상태를 기록했습니다(모의).');
   }
 });
 function showCurrent() { const el = $('#chg-current'); if (el) el.textContent = agency($('#chg-agency').value)[$('#chg-field').value]; }
@@ -584,12 +598,18 @@ $('#cp-chips').innerHTML = CHIPS.map((c) => `<button type="button" data-ask="${e
 $('#cp-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#cp-input').value.trim(); if (v) ask(v); $('#cp-input').value = ''; });
 
 // ---------- 시작 ----------
-try {
-  D = await (await fetch('data/w07.json')).json();
-  recompute();
-  say('ai', '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.');
-  addEventListener('hashchange', route);
-  route();
-} catch (err) {
-  $('#view').innerHTML = `<h1>자료를 불러오지 못했습니다</h1><p>먼저 <code>node scripts/build-data.mjs</code>를 실행하고 로컬 서버로 여세요.</p><p class="muted">${esc(err.message)}</p>`;
+async function startSession(forceNew = false) {
+  setConn('wait');
+  const slow = setTimeout(() => { $('#view').innerHTML = '<h1>첫 연결에 시간이 걸리고 있습니다</h1><p class="muted">작업 자료를 확인하는 중입니다. 잠시만 기다려 주세요.</p>'; }, 4000);
+  try {
+    const out = await api('POST', '/api/session', forceNew || !SID ? {} : { session_id: SID }, { timeout: 60000 });
+    applyState(out.state);
+    route();
+  } catch (e) {
+    setConn('down');
+    $('#view').innerHTML = `<h1>작업 자료를 불러오지 못했습니다</h1><p>${esc(e.reason || e.message)}</p><p><button data-retry="1">다시 연결</button></p>`;
+  } finally { clearTimeout(slow); }
 }
+say('ai', '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 서버 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.');
+addEventListener('hashchange', () => STATE && route());
+startSession();

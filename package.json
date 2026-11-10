@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node server/index.js",
     "build-data": "node scripts/build-data.mjs",
-    "test": "node scripts/test-rules.mjs"
+    "test": "node scripts/test-rules.mjs",
+    "test:server": "node scripts/test-server.mjs"
   },
   "dependencies": {
     "pg": "8.23.1"
