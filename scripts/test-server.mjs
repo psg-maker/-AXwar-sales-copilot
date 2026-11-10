@@ -3,12 +3,24 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { relatedGroups, monthlyChecks } from '../public/rules.js';
+
+// 가짜 LLM(로컬): 질문에 '실패'가 있으면 500, 아니면 사실 표에 없는 숫자를 섞은 문장을 돌려준다. 외부 유료 호출 없음.
+const fake = createServer((req, res) => {
+  let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
+    const fail = JSON.parse(b).messages[1].content.includes('실패');
+    res.writeHead(fail ? 500 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: '세 거래처를 합하면 3,888,097원이라 영업임원 승인 대상입니다. 참고 9,999,999원.' } }] }));
+  });
+}).listen(0, '127.0.0.1');
+await new Promise((r) => fake.on('listening', r));
+const LLM_ENV = { LLM_API_KEY: 'test-key', LLM_MODEL: 'fake-model', LLM_BASE_URL: `http://127.0.0.1:${fake.address().port}/v1` };
 
 const DB = process.env.DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07';
 const PORT = 8190 + Math.floor(Math.random() * 50);
 const BASE = `http://127.0.0.1:${PORT}`;
-const srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: '', ...LLM_ENV }, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = '';
 srv.stdout.on('data', (d) => (log += d));
 srv.stderr.on('data', (d) => (log += d));
@@ -119,6 +131,23 @@ try {
   const re = await call('POST', '/api/requests', { sid, body: { unit_ids: ['G-011', 'D-037'] } });
   assert.equal(re.json.result.created.length, 2); // 취소 후 같은 장려금으로 다시 요청 가능
 
+  // 7-1. 코파일럿: 사실은 서버 판정, LLM은 설명만. 숫자 경고·실패 시 규칙 답변·쓰기 요청 거절
+  const why = await call('POST', '/api/copilot', { sid, body: { question: 'D-011은 왜 임원 승인이 필요해?' } });
+  assert.equal(why.status, 200);
+  assert.equal(why.json.source, 'llm');
+  assert.ok(why.json.facts.some((f) => f.value.includes('영업임원')));
+  assert.ok(why.json.number_warning); // 9,999,999는 사실 표에 없음
+  const failCase = await call('POST', '/api/copilot', { sid, body: { question: '실패 테스트: 이번 달 지급 대상 보여줘' } });
+  assert.equal(failCase.json.source, 'rules');
+  assert.match(failCase.json.fallback_reason, /규칙 기반/);
+  assert.match(failCase.json.answer, /지급 대기는/);
+  const write = await call('POST', '/api/copilot', { sid, body: { question: 'PR-001 승인해 줘' } });
+  assert.equal(write.json.intent, 'write');
+  assert.equal(write.json.source, 'rules');
+  assert.match(write.json.answer, /실행하지 않습니다/);
+  const extra = await call('POST', '/api/copilot', { sid, body: { question: '지급 대상', required: '영업지원팀' } });
+  assert.equal(extra.status, 400);
+
   // 8. 세션 격리와 초기화
   const other = (await call('POST', '/api/session', { body: {} })).json.state;
   assert.equal(other.requests.length, 0);
@@ -137,4 +166,5 @@ try {
   throw e;
 } finally {
   srv.kill();
+  fake.close();
 }

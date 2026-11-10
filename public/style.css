@@ -94,3 +94,7 @@ textarea { width: 100%; min-height: 220px; }
   main { overflow: visible; }
   table { display: block; overflow-x: auto; }
 }
+.facts { width: 100%; font-size: 13px; margin: 6px 0; }
+.facts caption { text-align: left; font-weight: 600; padding: 4px 0; }
+.facts th { width: 38%; font-weight: 500; background: #f7f8fa; }
+.tag.ok { color: var(--ok); border-color: #a6dcc0; }

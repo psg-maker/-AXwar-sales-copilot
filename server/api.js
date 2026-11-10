@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { send, readJson, HttpError } from './http.js';
 import { query, tx } from './db.js';
 import * as W from './workflow.js';
+import { buildFacts, ruleText, unknownNumbers } from '../public/explain.js';
+import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -120,6 +122,45 @@ export async function handleApi(req, res, pathname) {
       const body = await readJson(req);
       allowOnly(body, ['agency_id', 'body']);
       return await write(req, res, sid, body, (c) => W.saveLetter(c, sid, str(body.agency_id, 'agency_id', 20), str(body.body, 'body', 20000)));
+    }
+
+    // 코파일럿: 서버 확정 판정에서 사실을 뽑고, LLM은 설명 문장만 만든다. 실패·한도 초과·키 없음 → 규칙 기반 문장.
+    if (m === 'POST' && pathname === '/api/copilot') {
+      const body = await readJson(req);
+      allowOnly(body, ['question', 'agency_id']);
+      const question = str(body.question, 'question', 500).trim();
+      if (!question) throw new HttpError(400, 'BAD_INPUT', '질문을 입력하세요.');
+      const ctxId = body.agency_id ? str(body.agency_id, 'agency_id', 20) : undefined;
+      const { facts, useLlm } = await tx(async (c) => {
+        await W.lockSession(c, sid);
+        const s = W.publicState(await W.compute(c, sid), sid);
+        const f = buildFacts(question, s, { agency_id: ctxId });
+        let ok = llmConfigured() && !['write', 'draft', 'unknown'].includes(f.intent);
+        if (ok) {
+          // 한도: 세션당 하루 20회, 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
+          const ses = (await c.query(`UPDATE sessions SET llm_count = CASE WHEN llm_day = current_date THEN llm_count + 1 ELSE 1 END, llm_day = current_date
+            WHERE session_id = $1 RETURNING llm_count`, [sid])).rows[0].llm_count;
+          const tot = (await c.query(`INSERT INTO llm_usage (day, count) VALUES (current_date, 1) ON CONFLICT (day) DO UPDATE SET count = llm_usage.count + 1 RETURNING count`)).rows[0].count;
+          ok = ses <= LLM_LIMITS.perSessionPerDay && tot <= LLM_LIMITS.totalPerDay;
+          f.limited = !ok;
+        }
+        return { facts: f, useLlm: ok };
+      });
+      let answer = ruleText(facts), source = 'rules', error = null, latency = null, warn = [];
+      if (useLlm) {
+        try {
+          const r = await explainWithLlm(question, facts);
+          answer = r.text; source = 'llm'; latency = r.latency;
+          warn = unknownNumbers(answer, facts);
+        } catch (e) { error = e.name === 'AbortError' ? 'timeout' : e.message; }
+      }
+      await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [sid, question, source, source === 'llm' ? process.env.LLM_MODEL : null, latency, error, answer]).catch(() => {});
+      return send(res, 200, {
+        ok: true, intent: facts.intent, target: facts.target, facts: facts.facts, sources: facts.sources, links: facts.links,
+        answer, source, fallback_reason: source === 'rules' && useLlm ? 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.' : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
+        number_warning: warn.length ? '사실 표와 일치하지 않는 숫자가 있어 확인이 필요합니다.' : null,
+      });
     }
 
     if (m === 'POST' && pathname === '/api/reset') {

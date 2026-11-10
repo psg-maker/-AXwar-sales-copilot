@@ -533,55 +533,17 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { const v = e.target.value; $('#view').innerHTML = agenciesView(v); const q = $('#q'); q.focus(); q.setSelectionRange(v.length, v.length); }
 });
 
-// ---------- 코파일럿 (규칙 기반 의도 분류) ----------
-// shortcut: 키워드 매칭으로 의도를 고른다. LLM을 붙일 때 answer()만 교체하고, 숫자는 계속 규칙 결과를 넘긴다.
-function answer(q) {
-  const ctxId = location.hash.startsWith('#/agency/') || location.hash.startsWith('#/draft/') ? location.hash.split('/')[2] : null;
-  const id = (q.match(/D-\d{3}/i)?.[0] || ctxId || '').toUpperCase();
-  const person = AG.find((a) => q.includes(a.representative_name));
-
-  if (/소명.*(요청서|작성|초안)|요청서/.test(q)) {
-    if (!agency(id)) return '어느 거래처의 요청서를 만들까요? 예: "D-024 소명 요청서 작성해 줘"';
-    return `${ag(id)} 소명 요청서 초안입니다. 확인 후 저장하세요.<pre>${esc(draftLetter(id))}</pre><a class="btn" href="#/draft/${id}">편집·저장 화면 열기</a>`;
-  }
-  if (/소명|정리|부족|증빙/.test(q)) {
-    return `소명이 필요한 부분입니다 ${tag('derived')}<ul>
-      ${[...new Set(CHECKS.filter((c) => c.mismatch).map((c) => c.unit_id))].map((u) => `<li>${esc(u)} ${CHECKS.filter((c) => c.mismatch && c.unit_id === u).map((c) => c.period_ym).join(', ')} 승인 기록(영업지원팀)과 필요 권한(영업임원)이 다른 이유</li>`).join('')}
-      ${FLAGS.map((f) => `<li>${ag(f.agency_id)} ${esc(f.deposit_id)} 입금이 ${f.account_owners.map(ag).join('·')} 등록계좌에서 들어온 이유</li>`).join('')}
-      <li>주소·계좌를 공유하는 정당한 사유와 증빙</li><li>승인 당시 거래처 정보 변경 이력, 실제 장려금 수취계좌·은행 처리 결과</li></ul>
-      <a href="#/issues">근거 화면 보기</a>`;
-  }
-  if (/왜|이유|임원/.test(q) && agency(id)) {
-    const g = G.groupOf.get(id);
-    const c = CHECKS.find((x) => x.unit_id === unitOf(id) && x.period_ym === THIS_MONTH);
-    if (!g) return `${ag(id)}는 관련자 그룹이 없어 단독으로 판단합니다. 6월 장려금 ${krw(c?.total_krw ?? null)} → ${c?.required ?? '-'} 승인입니다.`;
-    return `${ag(id)}는 ${g.group_id} 그룹(${g.members.map(ag).join('·')})에 속합니다 ${tag('derived')}<ul>
-      <li>묶인 이유: ${esc(whyText(g.group_id))}</li>
-      <li>6월 그룹 합계 <b>${krw(c.total_krw)}</b> &gt; 기준 ${krw(LIMIT_KRW)}</li>
-      <li>그래서 거래처 한 곳이 200만 원 이하여도 <b>영업임원 승인</b>이 필요합니다.</li></ul>
-      <span class="muted">판단은 규칙 코드가 했고, 저는 결과를 설명했습니다.</span>`;
-  }
-  if (/관련|대표|그룹/.test(q) || person) {
-    const name = person?.representative_name;
-    const hits = name ? AG.filter((a) => a.representative_name === name) : [];
-    const groups = name ? [...new Set(hits.map((a) => G.groupOf.get(a.agency_id)).filter(Boolean))] : G.groups;
-    return `${name ? `대표자 ${esc(name)} 등록 거래처: ${agencyNames(hits.map((a) => a.agency_id))} ${tag('src')}<br>` : ''}
-      관련자 그룹 ${groups.length}개 ${tag('derived')}<ul>${groups.map((g) => `<li>${g.group_id}: ${agencyNames(g.members)}<br><span class="muted">${esc(whyText(g.group_id))}</span></li>`).join('')}</ul>`;
-  }
-  if (/승인권한|문제|이상|불일치/.test(q)) {
-    const ms = CHECKS.filter((c) => c.mismatch);
-    return ms.length ? `승인권한 불일치 의심 ${ms.length}건 ${tag('derived')}<ul>${ms.map((c) => `<li>${c.unit_id} ${c.period_ym}: 합계 ${krw(c.total_krw)}, 필요 ${c.required} / 기록 ${c.approvers.join(', ')}</li>`).join('')}</ul>부정 확정이 아니라 확인이 필요한 정황입니다. <a href="#/issues">자세히</a>` : '불일치 의심 건이 없습니다.';
-  }
-  if (/지급|대상|이번 ?달/.test(q)) {
-    const now = CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count);
-    const pend = now.reduce((s, c) => s + c.pending_count, 0);
-    const exec = now.filter((c) => c.required === EXEC);
-    return `6월분 지급 대기 ${pend}건, ${krw(now.reduce((s, c) => s + c.total_krw, 0))} ${tag('src')}<ul>
-      <li>팀 자체 승인 가능: ${pend - exec.reduce((s, c) => s + c.pending_count, 0)}건</li>
-      ${exec.map((c) => `<li><b>임원 승인 필요</b>: ${c.unit_id} ${c.members.map(ag).join('·')} 합계 ${krw(c.total_krw)}</li>`).join('')}</ul>
-      <span class="muted">'이번 달'은 기준일 2026-07-01의 미지급 6월분으로 봤습니다 ${tag('assume')}</span>`;
-  }
-  return '아직 이해하지 못한 질문입니다. 아래 추천 질문을 눌러 보세요. (현재는 규칙 기반 답변만 가능합니다)';
+// ---------- 코파일럿: 서버가 확정한 사실 + 설명(LLM 또는 규칙). 판정·처리는 하지 않는다 ----------
+function renderAnswer(r) {
+  const kindTag = { src: tag('src'), derived: tag('derived'), assume: tag('assume'), mock: tag('mock') };
+  const head = `<div class="muted">대상: ${esc(r.target)} · ${r.source === 'llm' ? '<span class="tag derived">AI 생성 설명</span>' : '<span class="tag src">규칙 기반 답변</span>'}</div>`;
+  const fallback = r.fallback_reason ? `<p class="muted">${esc(r.fallback_reason)}</p>` : '';
+  const facts = r.facts.length ? `<table class="facts"><caption>판정 사실 <span class="tag ok">서버 확정</span></caption><tbody>${r.facts.map((f) => `<tr><th scope="row">${esc(f.label)}</th><td>${esc(f.value)} ${kindTag[f.kind] || ''}</td></tr>`).join('')}</tbody></table>` : '';
+  const draft = r.intent === 'draft' && r.links.length ? `<pre>${esc(draftLetter(r.target))}</pre>` : '';
+  const warn = r.number_warning ? `<p class="pill warn">${esc(r.number_warning)}</p>` : '';
+  const src = r.sources.length ? `<details><summary>근거·출처</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+  const links = r.links.map((l) => `<a class="btn ghost" href="${esc(l.href)}">${esc(l.label)}</a>`).join(' ');
+  return `${head}${fallback}${facts}<p>${esc(r.answer)}</p>${warn}${draft}${src}${links ? `<p>${links}</p>` : ''}`;
 }
 
 function say(who, html) {
@@ -591,7 +553,21 @@ function say(who, html) {
   $('#cp-log').append(div);
   $('#cp-log').scrollTop = $('#cp-log').scrollHeight;
 }
-function ask(q) { say('me', esc(q)); say('ai', answer(q)); }
+async function ask(q) {
+  say('me', esc(q));
+  const ctxId = location.hash.startsWith('#/agency/') || location.hash.startsWith('#/draft/') ? location.hash.split('/')[2] : undefined;
+  const wait = document.createElement('div');
+  wait.className = 'msg ai';
+  wait.textContent = '근거 조회 중…';
+  $('#cp-log').append(wait);
+  const step = setTimeout(() => { wait.textContent = '설명 작성 중…'; }, 1200);
+  try {
+    const r = await api('POST', '/api/copilot', { question: q, ...(ctxId ? { agency_id: ctxId } : {}) }, { timeout: 30000 });
+    wait.innerHTML = renderAnswer(r);
+  } catch (e) {
+    wait.innerHTML = `<p>답변을 불러오지 못했습니다. ${esc(e.reason || e.message)}</p><p class="muted">판정과 업무 처리는 화면에서 그대로 사용할 수 있습니다.</p>`;
+  } finally { clearTimeout(step); $('#cp-log').scrollTop = $('#cp-log').scrollHeight; }
+}
 
 const CHIPS = ['이번 달 판매장려금 지급 대상 보여줘', '박상현 대표와 관련된 거래처를 찾아줘', '승인권한에 문제가 있는 거래처가 있어?', 'D-024는 왜 임원 승인이 필요해?', '소명이 필요한 부분을 정리해 줘', 'D-024 소명 요청서를 작성해 줘'];
 $('#cp-chips').innerHTML = CHIPS.map((c) => `<button type="button" data-ask="${esc(c)}">${esc(c)}</button>`).join('');
