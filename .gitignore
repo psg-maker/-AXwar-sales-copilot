@@ -1,7 +1,9 @@
 node_modules/
 .env
-# 원본에서 만든 파생 자료: 공개 범위 확인 전까지 원격 저장소에 올리지 않는다
-server/data/w07.json
+# 원자료(대회 제공 가상 기업 데이터)의 파생 JSON은 사용자 확인(2026-11-10) 후 저장소에 포함한다
 
 # axhub import: local agent runtime state
 .axhub/
+
+# 배포 DB 백업(로컬 전용)
+backups/

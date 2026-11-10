@@ -5,6 +5,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY public ./public
 COPY server ./server
-# 원본 파생 자료(server/data/w07.json)는 Git·이미지에 넣지 않는다 → 합성 시험 데이터로 시작
+# server/data/w07.json(원자료 파생)이 있으면 그것으로, 없으면 합성 시험 데이터로 시작
 USER node
 CMD ["node", "server/index.js"]

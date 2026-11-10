@@ -30,6 +30,12 @@ export async function compute(c, sid) {
   return { src, changes, requests, letters, agencies, G, checks, flags };
 }
 
+// 화면에 보내는 원본 필드(화면이 쓰는 것만). 전체 원본 행·파일은 API로 내보내지 않는다.
+const AGENCY_FIELDS = ['agency_id', 'agency_name', 'representative_name', 'business_reg_no', 'address', 'bank_account_no', 'rebate_eligible', 'registered_date'];
+const REBATE_FIELDS = ['rebate_id', 'agency_id', 'period_ym', 'sales_performance_krw', 'rebate_amount_krw', 'approval_status', 'approver'];
+const DEPOSIT_FIELDS = ['deposit_id', 'agency_id', 'deposit_date', 'amount_krw', 'bank_account_no'];
+const pick = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k]]));
+
 // 화면에 보낼 상태. 판정·가능 행동은 서버 계산값이다.
 export function publicState(s, sid) {
   return {
@@ -37,11 +43,16 @@ export function publicState(s, sid) {
     as_of: AS_OF,
     this_month: THIS_MONTH,
     dataset: s.src.dataset,
-    source: { agencies: s.src.agencies, rebates: s.src.rebates, deposits: s.src.deposits, source_dir: s.src.source_dir },
-    agencies: s.agencies,
+    source: {
+      agencies: s.src.agencies.map((r) => pick(r, AGENCY_FIELDS)),
+      rebates: s.src.rebates.map((r) => pick(r, REBATE_FIELDS)),
+      deposits: s.src.deposits.map((r) => pick(r, DEPOSIT_FIELDS)),
+      source_dir: s.src.source_dir,
+    },
+    agencies: s.agencies.map((r) => pick(r, AGENCY_FIELDS)),
     groups: s.G.groups,
-    checks: s.checks,
-    flags: s.flags,
+    checks: s.checks.map((c) => ({ ...c, rows: c.rows.map((r) => pick(r, REBATE_FIELDS)) })),
+    flags: s.flags.map(({ matched_ar_id, ...f }) => f),
     changes: s.changes,
     letters: s.letters,
     requests: s.requests.map((r) => ({ ...r, allowed_actions: allowedActions(r), blocked_reasons: blockedReasons(r) })),
