@@ -128,3 +128,10 @@ const failed = transition(hand, 'mock_failed', { at: 'f', note: '계좌 오류' 
 assert.equal(transition(transition(failed, 'reprocess', { at: 'r', note: '계좌 재확인' }), 'handoff', { at: 'h' }).status, '회계 인계');
 assert.throws(() => transition(paid, 'flag_recheck', { note: 'x' }), /상태에서는/);
 console.log('decisions Q1-Q4 OK');
+
+// 코파일럿 숫자 검사: 사실 표 항목 이름의 연도는 경고하지 않고, 사실 표 밖 금액만 경고
+const { unknownNumbers } = await import('../public/explain.js');
+const factsT = { facts: [{ label: '2026-06 합계', value: '3,888,097원' }, { label: '승인 기준', value: '2,000,000원 이하 영업지원팀 / 초과 영업임원' }] };
+assert.deepEqual(unknownNumbers('2026년 6월 합계가 3,888,097원으로 2,000,000원을 넘습니다.', factsT), []);
+assert.deepEqual(unknownNumbers('합계 9,999,999원', factsT), ['9999999']);
+console.log('copilot number check OK');

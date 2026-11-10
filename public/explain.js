@@ -106,7 +106,8 @@ export function ruleText(f) {
 }
 
 // LLM 문장에 사실 표에 없는 숫자가 있으면 경고(합의 T9). 1,000 이상 숫자만 비교.
+// 항목 이름(예: '2026-06 합계'의 연도)도 사실 표에 있는 숫자로 본다.
 export function unknownNumbers(text, f) {
-  const known = new Set((f.facts.map((x) => x.value).join(' ').match(/\d[\d,]{3,}/g) || []).map((n) => n.replace(/,/g, '')));
+  const known = new Set((f.facts.map((x) => `${x.label} ${x.value}`).join(' ').match(/\d[\d,]{3,}/g) || []).map((n) => n.replace(/,/g, '')));
   return [...new Set((text.match(/\d[\d,]{3,}/g) || []).map((n) => n.replace(/,/g, '')))].filter((n) => !known.has(n) && n !== '2000000');
 }
