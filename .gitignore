@@ -1,0 +1,4 @@
+node_modules/
+.env
+# 원본에서 만든 파생 자료: 공개 범위 확인 전까지 원격 저장소에 올리지 않는다
+server/data/w07.json

@@ -1,0 +1,23 @@
+{
+  "dataset": "sample",
+  "note": "인프라 시험용 합성 데이터(가상). 원본 자료가 아니며 실제 거래처·계좌와 무관하다.",
+  "source_dir": "server/data/sample.json",
+  "files": {},
+  "as_of": "2026-07-01",
+  "agencies": [
+    { "agency_id": "T-001", "agency_name": "시험상사1", "representative_name": "가나다", "business_reg_no": "000-00-00001", "address": "시험시 가로 1", "bank_account_no": "시험 000-00-000001", "rebate_eligible": "True", "registered_date": "2024-01-01" },
+    { "agency_id": "T-002", "agency_name": "시험상사2", "representative_name": "가나다", "business_reg_no": "000-00-00002", "address": "시험시 가로 1", "bank_account_no": "시험 000-00-000002", "rebate_eligible": "True", "registered_date": "2024-01-01" },
+    { "agency_id": "T-003", "agency_name": "시험상사3", "representative_name": "라마바", "business_reg_no": "000-00-00003", "address": "시험시 나로 2", "bank_account_no": "시험 000-00-000003", "rebate_eligible": "True", "registered_date": "2024-01-01" }
+  ],
+  "rebates": [
+    { "rebate_id": "TR-001", "agency_id": "T-001", "period_ym": "2026-05", "sales_performance_krw": "9000000", "rebate_amount_krw": "1200000", "approval_status": "승인", "approver": "영업지원팀", "payment_date": "2026-06-04" },
+    { "rebate_id": "TR-002", "agency_id": "T-002", "period_ym": "2026-05", "sales_performance_krw": "8000000", "rebate_amount_krw": "1100000", "approval_status": "승인", "approver": "영업지원팀", "payment_date": "2026-06-04" },
+    { "rebate_id": "TR-003", "agency_id": "T-003", "period_ym": "2026-05", "sales_performance_krw": "7000000", "rebate_amount_krw": "900000", "approval_status": "승인", "approver": "영업지원팀", "payment_date": "2026-06-04" },
+    { "rebate_id": "TR-004", "agency_id": "T-001", "period_ym": "2026-06", "sales_performance_krw": "9500000", "rebate_amount_krw": "1250000", "approval_status": "미지급", "approver": "NONE", "payment_date": "NONE" },
+    { "rebate_id": "TR-005", "agency_id": "T-002", "period_ym": "2026-06", "sales_performance_krw": "8100000", "rebate_amount_krw": "1050000", "approval_status": "미지급", "approver": "NONE", "payment_date": "NONE" },
+    { "rebate_id": "TR-006", "agency_id": "T-003", "period_ym": "2026-06", "sales_performance_krw": "7200000", "rebate_amount_krw": "950000", "approval_status": "미지급", "approver": "NONE", "payment_date": "NONE" }
+  ],
+  "deposits": [
+    { "deposit_id": "TD-001", "agency_id": "T-002", "deposit_date": "2026-05-10", "amount_krw": "5000000", "bank_account_no": "시험 000-00-000001", "matched_ar_id": "NONE" }
+  ]
+}

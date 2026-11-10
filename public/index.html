@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>영업지원 코파일럿 · W07</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header class="top">
+      <strong>영업지원 코파일럿</strong>
+      <span class="muted">Corevia Cosmetics · 대리점 판매장려금 · 기준일 2026-07-01 <span class="tag assume" title="가상기업 기준일. 실제 오늘 날짜가 아닙니다.">가정</span></span>
+    </header>
+    <div class="layout">
+      <nav class="side" aria-label="메뉴">
+        <a href="#/">이번 달 할 일</a>
+        <a href="#/agencies">거래처·장려금</a>
+        <a href="#/payout">지급 요청(상신)</a>
+        <a href="#/issues">확인 필요(이상 징후)</a>
+        <a href="#/cases">소명 요청·검토 내역</a>
+        <a href="#/changes">거래처 정보 변경 이력</a>
+        <div class="legend">
+          <p>근거 표시</p>
+          <span class="tag src">원본</span> 제공 자료 그대로<br>
+          <span class="tag derived">도출</span> 규칙으로 계산<br>
+          <span class="tag assume">가정</span> 확인 안 된 기준<br>
+          <span class="tag mock">모의</span> 시연용 처리
+        </div>
+      </nav>
+      <main id="view" tabindex="-1"><p class="muted">자료를 불러오는 중…</p></main>
+      <aside class="copilot" aria-label="AI 코파일럿">
+        <div class="cp-head">
+          <strong>AI 코파일럿</strong>
+          <span class="tag mock" title="외부 AI(LLM)가 아직 연결되지 않아 규칙 기반으로 답합니다. 금액·승인권한 판단은 항상 규칙 코드가 합니다.">AI 미연결 · 규칙 기반 답변</span>
+        </div>
+        <div id="cp-log" class="cp-log" aria-live="polite"></div>
+        <div id="cp-chips" class="cp-chips"></div>
+        <form id="cp-form" class="cp-form">
+          <label for="cp-input" class="sr">질문 입력</label>
+          <input id="cp-input" autocomplete="off" placeholder="예: D-024는 왜 임원 승인이 필요해?">
+          <button>보내기</button>
+        </form>
+      </aside>
+    </div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

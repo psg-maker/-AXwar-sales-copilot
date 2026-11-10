@@ -1,0 +1,17 @@
+{
+  "name": "w07-sales-copilot",
+  "private": true,
+  "type": "module",
+  "description": "AX 인재전쟁 W07 영업지원 코파일럿 (AXHub Docker + PostgreSQL)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "build-data": "node scripts/build-data.mjs",
+    "test": "node scripts/test-rules.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}

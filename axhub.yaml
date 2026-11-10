@@ -1,0 +1,15 @@
+version: axhub/v1
+name: w07-sales-copilot
+runtime:
+  port: 8080
+  health_path: /healthz
+build:
+  deploy_method: docker
+  dockerfile: Dockerfile
+database:
+  engine: postgres
+env:
+  optional:
+    - name: LLM_API_KEY
+    - name: LLM_BASE_URL
+    - name: LLM_MODEL
