@@ -138,7 +138,8 @@ try {
   assert.equal(why.json.source, 'llm');
   assert.ok(why.json.facts.some((f) => f.value.includes('영업임원')));
   assert.ok(why.json.number_warning); // 9,999,999는 사실 표에 없음
-  assert.deepEqual(why.json.unknown_numbers, ['3888097', '9999999']); // 정정 후 G-011 합계는 2,562,561원이라 3,888,097도 사실 표 밖
+  assert.deepEqual(why.json.unknown_numbers, [{ type: '금액', text: '3,888,097원' }, { type: '금액', text: '9,999,999원' }]); // 정정 후 G-011 합계는 2,562,561원이라 3,888,097원도 사실 밖
+  assert.match(why.json.number_warning, /금액 9,999,999원/);
   assert.equal(why.json.usage.input_tokens, 321);
   const h = await fetch(BASE + '/api/health').then((r) => r.json());
   assert.equal(h.llm_model_check.status, 'available');

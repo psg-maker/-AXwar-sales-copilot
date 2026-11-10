@@ -1,3 +1,4 @@
+import { renderMarkdown } from './markdown.js';
 import { relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC, transition, blockedRebateIds, initialStatus, TRANSITIONS, applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, causeHints, CAUSES, postReview, payeeWarnings, POST_HANDOFF } from './rules.js';
 
 // 가정: 기준일 2026-07-01에 지급을 기다리는 건은 6월 귀속분(원본에서 6월 건만 미지급).
@@ -536,14 +537,15 @@ document.addEventListener('input', (e) => {
 // ---------- 코파일럿: 서버가 확정한 사실 + 설명(LLM 또는 규칙). 판정·처리는 하지 않는다 ----------
 function renderAnswer(r) {
   const kindTag = { src: tag('src'), derived: tag('derived'), assume: tag('assume'), mock: tag('mock') };
-  const head = `<div class="muted">대상: ${esc(r.target)} · ${r.source === 'llm' ? '<span class="tag derived">AI 생성 설명</span>' : '<span class="tag src">규칙 기반 답변</span>'}</div>`;
+  const head = `<div class="ans-head"><span class="muted">대상: ${esc(r.target)}</span> ${r.source === 'llm' ? '<span class="tag derived">AI 생성 설명</span>' : '<span class="tag src">규칙 기반 답변</span>'}</div>`;
   const fallback = r.fallback_reason ? `<p class="muted">${esc(r.fallback_reason)}</p>` : '';
   const facts = r.facts.length ? `<table class="facts"><caption>판정 사실 <span class="tag ok">서버 확정</span></caption><tbody>${r.facts.map((f) => `<tr><th scope="row">${esc(f.label)}</th><td>${esc(f.value)} ${kindTag[f.kind] || ''}</td></tr>`).join('')}</tbody></table>` : '';
+  const body = `<section class="ans-body" aria-label="설명"><div class="ans-label">설명 ${r.source === 'llm' ? '<span class="tag derived">AI 생성</span>' : '<span class="tag src">규칙</span>'}</div>${renderMarkdown(r.answer)}</section>`;
   const draft = r.intent === 'draft' && r.links.length ? `<pre>${esc(draftLetter(r.target))}</pre>` : '';
-  const warn = r.number_warning ? `<p class="pill warn">${esc(r.number_warning)}</p>` : '';
-  const src = r.sources.length ? `<details><summary>근거·출처</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
-  const links = r.links.map((l) => `<a class="btn ghost" href="${esc(l.href)}">${esc(l.label)}</a>`).join(' ');
-  return `${head}${fallback}${facts}<p>${esc(r.answer)}</p>${warn}${draft}${src}${links ? `<p>${links}</p>` : ''}`;
+  const warn = r.unknown_numbers?.length ? `<div class="note warn ans-warn"><b>확인 필요</b> 설명에 서버 사실로 확인되지 않는 값이 있습니다. 숫자는 위 판정 사실이 기준입니다.<ul>${r.unknown_numbers.map((w) => `<li>${esc(w.type)}: ${esc(w.text)}</li>`).join('')}</ul></div>` : '';
+  const src = r.sources.length ? `<details class="ans-src"><summary>근거·출처 (${r.sources.length})</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+  const links = r.links.length ? `<div class="ans-links">${r.links.map((l) => `<a class="btn ghost" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : '';
+  return `${head}${fallback}${facts}${body}${warn}${draft}${src}${links}`;
 }
 
 function say(who, html) {

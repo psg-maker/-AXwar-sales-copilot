@@ -129,9 +129,27 @@ assert.equal(transition(transition(failed, 'reprocess', { at: 'r', note: '계좌
 assert.throws(() => transition(paid, 'flag_recheck', { note: 'x' }), /상태에서는/);
 console.log('decisions Q1-Q4 OK');
 
-// 코파일럿 숫자 검사: 사실 표 항목 이름의 연도는 경고하지 않고, 사실 표 밖 금액만 경고
-const { unknownNumbers } = await import('../public/explain.js');
-const factsT = { facts: [{ label: '2026-06 합계', value: '3,888,097원' }, { label: '승인 기준', value: '2,000,000원 이하 영업지원팀 / 초과 영업임원' }] };
-assert.deepEqual(unknownNumbers('2026년 6월 합계가 3,888,097원으로 2,000,000원을 넘습니다.', factsT), []);
-assert.deepEqual(unknownNumbers('합계 9,999,999원', factsT), ['9999999']);
-console.log('copilot number check OK');
+// 코파일럿 문장 검증: 날짜·ID·금액·건수를 종류별로 서버 사실과 대조(실제 응답 2건은 경고 없음)
+const { checkClaims } = await import('../public/explain.js');
+const factsT = { target: '2026-06 귀속분', as_of: '2026-07-01', sources: ['가정: 기준일 2026-07-01'], facts: [
+  { label: '지급 대기 건수', value: '40건' }, { label: '지급 대기 합계', value: '37,159,812원' }, { label: '팀 자체 승인 가능', value: '37건' },
+  { label: '승인 기준', value: '2,000,000원 이하 영업지원팀 / 초과 영업임원' }, { label: '임원 승인 필요 G-011', value: 'D-011·D-024·D-037 3건 합계 3,888,097원' }] };
+assert.deepEqual(checkClaims('이번 달 지급 대상은 **2026년 6월 귀속분**이며, 기준일 2026년 7월 1일 현재 미지급 건입니다. 지급 대기 40건, 합계 37,159,812원, 37건은 팀 자체 승인, D-011·D-024·D-037 3건은 합계 3,888,097원으로 200만 원을 넘어 임원 승인 필요.', factsT), []);
+assert.deepEqual(checkClaims('3곳이 묶여 있습니다.', factsT), []);
+assert.deepEqual(checkClaims('합계 9,999,999원', factsT), [{ type: '금액', text: '9,999,999원' }]);
+assert.deepEqual(checkClaims('2026년 8월분', factsT), [{ type: '날짜', text: '2026년 8월' }]);
+assert.deepEqual(checkClaims('기준일 2026년 7월 2일', factsT), [{ type: '날짜', text: '2026년 7월 2일' }]);
+assert.deepEqual(checkClaims('D-099 포함', factsT), [{ type: '거래처·그룹 ID', text: 'D-099' }]);
+assert.deepEqual(checkClaims('PR-007 요청', factsT), [{ type: '문서 ID', text: 'PR-007' }]);
+assert.deepEqual(checkClaims('41건 대기', factsT), [{ type: '건수', text: '41건' }]);
+console.log('copilot claim check OK');
+
+// AI 답변 Markdown: 허용 표기만 태그로, HTML·스크립트는 글자로(XSS 방지)
+const { renderMarkdown } = await import('../public/markdown.js');
+assert.equal(renderMarkdown('지급 대기는 **40건**입니다.'), '<p>지급 대기는 <strong>40건</strong>입니다.</p>');
+assert.equal(renderMarkdown('<img src=x onerror=alert(1)> **<script>alert(1)</script>**'), '<p>&lt;img src=x onerror=alert(1)&gt; <strong>&lt;script&gt;alert(1)&lt;/script&gt;</strong></p>');
+assert.equal(renderMarkdown('[링크](javascript:alert(1))'), '<p>[링크](javascript:alert(1))</p>');
+assert.equal(renderMarkdown('- 하나\n- **둘**'), '<ul><li>하나</li><li><strong>둘</strong></li></ul>');
+assert.equal(renderMarkdown('첫째입니다. 둘째입니다. 셋째입니다.').split('<p>').length - 1, 2);
+assert.ok(!/<(?!\/?(p|ul|ol|li|strong|em|code)>)/.test(renderMarkdown('" onmouseover="x" *a* `b` <b>c</b>')));
+console.log('markdown safe OK');

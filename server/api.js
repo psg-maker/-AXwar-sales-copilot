@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { send, readJson, HttpError } from './http.js';
 import { query, tx } from './db.js';
 import * as W from './workflow.js';
-import { buildFacts, ruleText, unknownNumbers } from '../public/explain.js';
+import { buildFacts, ruleText, checkClaims } from '../public/explain.js';
 import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -151,7 +151,7 @@ export async function handleApi(req, res, pathname) {
         try {
           const r = await explainWithLlm(question, facts);
           answer = r.text; source = 'llm'; latency = r.latency; usage = r.usage; model = r.model;
-          warn = unknownNumbers(answer, facts);
+          warn = checkClaims(answer, facts);
         } catch (e) { error = e.name === 'AbortError' ? 'timeout' : e.message; usage = e.usage || null; }
       }
       await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer, input_tokens, output_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
@@ -159,7 +159,7 @@ export async function handleApi(req, res, pathname) {
       return send(res, 200, {
         ok: true, intent: facts.intent, target: facts.target, facts: facts.facts, sources: facts.sources, links: facts.links,
         answer, source, fallback_reason: source === 'rules' && useLlm ? 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.' : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
-        number_warning: warn.length ? '사실 표와 일치하지 않는 숫자가 있어 확인이 필요합니다.' : null,
+        number_warning: warn.length ? `서버 사실과 확인되지 않는 값이 있습니다: ${warn.map((w) => `${w.type} ${w.text}`).join(', ')}` : null,
         unknown_numbers: warn, usage, model, error_kind: error ? (error === 'timeout' ? 'timeout' : 'llm_error') : null,
       });
     }

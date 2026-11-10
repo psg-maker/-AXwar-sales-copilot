@@ -31,7 +31,7 @@ export function buildFacts(q, S, ctx = {}) {
   const person = S.agencies.find((a) => q.includes(a.representative_name));
   if (intent === 'unknown' && person) intent = 'related';
   const month = S.this_month;
-  const out = { intent, target: '전체', facts: [], sources: [], links: [] };
+  const out = { intent, target: '전체', as_of: S.as_of, facts: [], sources: [], links: [] };
   const fact = (label, value, kind = 'derived') => out.facts.push({ label, value: String(value), kind });
 
   if (intent === 'write') {
@@ -45,11 +45,13 @@ export function buildFacts(q, S, ctx = {}) {
     const exec = now.filter((c) => c.required === '영업임원');
     const pend = now.reduce((s, c) => s + c.pending_count, 0);
     out.target = `${month} 귀속분`;
+    fact('가상기업 기준일', S.as_of, 'src');
     fact('지급 대기 건수', `${pend}건`, 'src');
     fact('지급 대기 합계', krw(now.reduce((s, c) => s + c.total_krw, 0)), 'src');
     fact('팀 자체 승인 가능', `${pend - exec.reduce((s, c) => s + c.pending_count, 0)}건`);
-    for (const c of exec) fact(`임원 승인 필요 ${c.unit_id}`, `${c.members.join('·')} 합계 ${krw(c.total_krw)}`);
-    out.sources.push(REBATE_SRC, POLICY, `가정: 기준일 2026-07-01에 미지급인 ${month}분을 이번 달 지급 대상으로 봄`);
+    fact('승인 기준', `${krw(LIMIT)} 이하 영업지원팀 / 초과 영업임원`, 'src');
+    for (const c of exec) fact(`임원 승인 필요 ${c.unit_id}`, `${c.members.join('·')} ${c.pending_count}건 합계 ${krw(c.total_krw)}`);
+    out.sources.push(REBATE_SRC, POLICY, `A05·data_dictionary.md: 가상기업 기준일 ${S.as_of}`, `가정: 기준일 ${S.as_of}에 미지급인 ${month}분을 이번 달 지급 대상으로 봄`);
     out.links.push({ href: '#/payout', label: '지급 요청 화면' });
   } else if (intent === 'related') {
     const name = person?.representative_name;
@@ -105,9 +107,50 @@ export function ruleText(f) {
   }
 }
 
-// LLM 문장에 사실 표에 없는 숫자가 있으면 경고(합의 T9). 1,000 이상 숫자만 비교.
-// 항목 이름(예: '2026-06 합계'의 연도)도 사실 표에 있는 숫자로 본다.
-export function unknownNumbers(text, f) {
-  const known = new Set((f.facts.map((x) => `${x.label} ${x.value}`).join(' ').match(/\d[\d,]{3,}/g) || []).map((n) => n.replace(/,/g, '')));
-  return [...new Set((text.match(/\d[\d,]{3,}/g) || []).map((n) => n.replace(/,/g, '')))].filter((n) => !known.has(n) && n !== '2000000');
+// ---------- AI 문장 검증(합의 T9) ----------
+// AI 문장에서 날짜·문서/거래처 ID·금액·건수·기타 숫자를 종류별로 뽑아, 서버 사실(항목·값·대상·근거·기준일)에
+// 같은 종류로 있는 것만 통과시킨다. 사실에 없는 값은 종류와 원문을 함께 돌려준다(근거 없는 숫자를 무조건 허용하지 않음).
+const DATE_KR = /(\d{4})\s*년\s*(\d{1,2})\s*월(?:\s*(\d{1,2})\s*일)?/g;
+const DATE_ISO = /(\d{4})-(\d{2})(?:-(\d{2}))?/g;
+const ID = /\b(?:AR-D|PR|DP|RB|CH|CS|TR|TD|D|T|G)-\d{2,}\b/g;
+const AMOUNT = /(\d{1,3}(?:,\d{3})+|\d+)\s*(만\s*)?원/g;
+const COUNT = /(\d+)\s*(건|개월|곳|개)/g;
+const BARE = /\d[\d,]*\d|\d/g;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function scan(text) {
+  const out = { date: [], id: [], amount: [], count: [], number: [] };
+  let rest = text;
+  const take = (re, fn) => { rest = rest.replace(re, (...m) => { fn(m); return ' '; }); };
+  take(DATE_KR, (m) => out.date.push({ text: m[0], value: m[3] ? `${m[1]}-${pad2(m[2])}-${pad2(m[3])}` : `${m[1]}-${pad2(m[2])}` }));
+  take(DATE_ISO, (m) => out.date.push({ text: m[0], value: m[3] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[1]}-${m[2]}` }));
+  take(ID, (m) => out.id.push({ text: m[0], value: m[0] }));
+  take(AMOUNT, (m) => out.amount.push({ text: m[0], value: String(Number(m[1].replace(/,/g, '')) * (m[2] ? 10000 : 1)) }));
+  take(COUNT, (m) => out.count.push({ text: m[0], value: `${Number(m[1])}${m[2]}` }));
+  take(BARE, (m) => out.number.push({ text: m[0], value: m[0].replace(/,/g, '') }));
+  return out;
+}
+
+export function checkClaims(text, f) {
+  const corpus = [f.target, f.as_of, ...f.sources, ...f.facts.map((x) => `${x.label} ${x.value}`)].filter(Boolean).join(' \n ');
+  const known = scan(corpus);
+  const k = Object.fromEntries(Object.entries(known).map(([t, xs]) => [t, new Set(xs.map((x) => x.value))]));
+  // 사실 값에 나열된 ID 개수(예: 'D-011·D-024·D-037' → 3곳/3개)도 확인된 건수로 본다.
+  for (const x of f.facts) {
+    const n = (x.value.match(ID) || []).length;
+    if (n > 1) for (const u of ['곳', '개', '건']) k.count.add(`${n}${u}`);
+  }
+  const claims = scan(text);
+  const unknown = [];
+  for (const c of claims.date) {
+    const ok = k.date.has(c.value) || (c.value.length === 7 && [...k.date].some((d) => d.startsWith(c.value)));
+    if (!ok) unknown.push({ type: '날짜', text: c.text });
+  }
+  for (const c of claims.id) if (!k.id.has(c.value)) unknown.push({ type: c.value.startsWith('D-') || c.value.startsWith('T-') || c.value.startsWith('G-') ? '거래처·그룹 ID' : '문서 ID', text: c.text });
+  for (const c of claims.amount) if (!k.amount.has(c.value)) unknown.push({ type: '금액', text: c.text });
+  for (const c of claims.count) if (!k.count.has(c.value)) unknown.push({ type: '건수', text: c.text });
+  // 단위 없는 숫자: 1~9 같은 서수·문장 숫자는 건너뛰고, 두 자리 이상만 사실에 있는지 본다.
+  const knownBare = new Set([...k.number, ...k.amount, ...[...k.count].map((x) => x.replace(/\D/g, ''))]);
+  for (const c of claims.number) if (c.value.length >= 2 && !knownBare.has(c.value)) unknown.push({ type: '숫자', text: c.text });
+  return unknown.filter((u, i, a) => a.findIndex((x) => x.type === u.type && x.text === u.text) === i);
 }
