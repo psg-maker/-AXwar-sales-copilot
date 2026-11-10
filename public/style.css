@@ -86,6 +86,9 @@ textarea { width: 100%; min-height: 220px; }
 .cp-form input { flex: 1; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
 
 @media (max-width: 899px) {
+  .top { flex-wrap: wrap; gap: 4px 12px; }
+  .conn { margin-left: 0; white-space: normal; }
+  .todo { flex-direction: column; }
   .layout { grid-template-columns: 1fr; height: auto; }
   .side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   .legend { display: none; }
