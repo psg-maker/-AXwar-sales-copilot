@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { migrateAndSeed, query } from './db.js';
 import { handleApi } from './api.js';
 import { send } from './http.js';
+import { checkModel, modelCheck } from './llm.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
@@ -32,7 +33,7 @@ const server = http.createServer(async (req, res) => {
       let db = false;
       try { await query('SELECT 1'); db = true; } catch {}
       const meta = db && ready ? Object.fromEntries((await query('SELECT key, value FROM app_meta')).rows.map((x) => [x.key, x.value])) : {};
-      return send(res, db && ready ? 200 : 503, { ok: db && ready, db, ready, dataset: meta.dataset || null, first_boot_at: meta.first_boot_at || null, boot_count: Number(meta.boot_count) || null, llm_configured: Boolean(process.env.LLM_API_KEY && process.env.LLM_MODEL && process.env.LLM_BASE_URL) });
+      return send(res, db && ready ? 200 : 503, { ok: db && ready, db, ready, dataset: meta.dataset || null, first_boot_at: meta.first_boot_at || null, boot_count: Number(meta.boot_count) || null, llm_configured: Boolean(process.env.LLM_API_KEY && process.env.LLM_MODEL && process.env.LLM_BASE_URL), llm_model: process.env.LLM_MODEL || null, llm_model_check: modelCheck });
     }
     if (pathname.startsWith('/api/')) {
       if (!ready) return send(res, 503, { error: 'NOT_READY', reason: '서버가 준비 중입니다. 잠시 후 다시 시도해 주세요.' });
@@ -48,6 +49,7 @@ const server = http.createServer(async (req, res) => {
 
 const port = Number(process.env.PORT) || 8080;
 server.listen(port, '0.0.0.0', () => console.log(`listening on ${port}`));
+checkModel().then(() => console.log('llm model check:', modelCheck.status, modelCheck.http));
 
 // 시작을 막지 않도록 DB 준비는 비동기로, 실패하면 5초 뒤 재시도.
 (async function prepare() {

@@ -8,10 +8,11 @@ import { relatedGroups, monthlyChecks } from '../public/rules.js';
 
 // 가짜 LLM(로컬): 질문에 '실패'가 있으면 500, 아니면 사실 표에 없는 숫자를 섞은 문장을 돌려준다. 외부 유료 호출 없음.
 const fake = createServer((req, res) => {
+  if (req.method === 'GET') { res.writeHead(req.url.endsWith('/models/fake-model') ? 200 : 404, { 'content-type': 'application/json' }); return res.end('{"id":"fake-model"}'); }
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
     const fail = JSON.parse(b).messages[1].content.includes('실패');
     res.writeHead(fail ? 500 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ choices: [{ message: { content: '세 거래처를 합하면 3,888,097원이라 영업임원 승인 대상입니다. 참고 9,999,999원.' } }] }));
+    res.end(JSON.stringify({ model: 'fake-model', usage: { prompt_tokens: 321, completion_tokens: 45 }, choices: [{ message: { content: '세 거래처를 합하면 3,888,097원이라 영업임원 승인 대상입니다. 참고 9,999,999원.' } }] }));
   });
 }).listen(0, '127.0.0.1');
 await new Promise((r) => fake.on('listening', r));
@@ -137,6 +138,11 @@ try {
   assert.equal(why.json.source, 'llm');
   assert.ok(why.json.facts.some((f) => f.value.includes('영업임원')));
   assert.ok(why.json.number_warning); // 9,999,999는 사실 표에 없음
+  assert.deepEqual(why.json.unknown_numbers, ['3888097', '9999999']); // 정정 후 G-011 합계는 2,562,561원이라 3,888,097도 사실 표 밖
+  assert.equal(why.json.usage.input_tokens, 321);
+  const h = await fetch(BASE + '/api/health').then((r) => r.json());
+  assert.equal(h.llm_model_check.status, 'available');
+  assert.ok(!JSON.stringify(h).includes('test-key')); // 상태 응답에 키 없음
   const failCase = await call('POST', '/api/copilot', { sid, body: { question: '실패 테스트: 이번 달 지급 대상 보여줘' } });
   assert.equal(failCase.json.source, 'rules');
   assert.match(failCase.json.fallback_reason, /규칙 기반/);

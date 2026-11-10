@@ -146,20 +146,21 @@ export async function handleApi(req, res, pathname) {
         }
         return { facts: f, useLlm: ok };
       });
-      let answer = ruleText(facts), source = 'rules', error = null, latency = null, warn = [];
+      let answer = ruleText(facts), source = 'rules', error = null, latency = null, warn = [], usage = null, model = null;
       if (useLlm) {
         try {
           const r = await explainWithLlm(question, facts);
-          answer = r.text; source = 'llm'; latency = r.latency;
+          answer = r.text; source = 'llm'; latency = r.latency; usage = r.usage; model = r.model;
           warn = unknownNumbers(answer, facts);
-        } catch (e) { error = e.name === 'AbortError' ? 'timeout' : e.message; }
+        } catch (e) { error = e.name === 'AbortError' ? 'timeout' : e.message; usage = e.usage || null; }
       }
-      await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer) VALUES ($1,$2,$3,$4,$5,$6,$7)',
-        [sid, question, source, source === 'llm' ? process.env.LLM_MODEL : null, latency, error, answer]).catch(() => {});
+      await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer, input_tokens, output_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+        [sid, question, source, model, latency, error, answer, usage?.input_tokens ?? null, usage?.output_tokens ?? null]).catch(() => {});
       return send(res, 200, {
         ok: true, intent: facts.intent, target: facts.target, facts: facts.facts, sources: facts.sources, links: facts.links,
         answer, source, fallback_reason: source === 'rules' && useLlm ? 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.' : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
         number_warning: warn.length ? '사실 표와 일치하지 않는 숫자가 있어 확인이 필요합니다.' : null,
+        unknown_numbers: warn, usage, model, error_kind: error ? (error === 'timeout' ? 'timeout' : 'llm_error') : null,
       });
     }
 

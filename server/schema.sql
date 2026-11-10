@@ -84,3 +84,5 @@ CREATE TABLE IF NOT EXISTS ai_logs (
   error text,
   answer text
 );
+ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS input_tokens integer;
+ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS output_tokens integer;
