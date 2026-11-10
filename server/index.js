@@ -32,7 +32,7 @@ const server = http.createServer(async (req, res) => {
       let db = false;
       try { await query('SELECT 1'); db = true; } catch {}
       const meta = db && ready ? Object.fromEntries((await query('SELECT key, value FROM app_meta')).rows.map((x) => [x.key, x.value])) : {};
-      return send(res, db && ready ? 200 : 503, { ok: db && ready, db, ready, dataset: meta.dataset || null, llm_configured: Boolean(process.env.LLM_API_KEY) });
+      return send(res, db && ready ? 200 : 503, { ok: db && ready, db, ready, dataset: meta.dataset || null, first_boot_at: meta.first_boot_at || null, boot_count: Number(meta.boot_count) || null, llm_configured: Boolean(process.env.LLM_API_KEY) });
     }
     if (pathname.startsWith('/api/')) {
       if (!ready) return send(res, 503, { error: 'NOT_READY', reason: '서버가 준비 중입니다. 잠시 후 다시 시도해 주세요.' });

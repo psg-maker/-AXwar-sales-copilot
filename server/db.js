@@ -41,6 +41,9 @@ export async function migrateAndSeed() {
     }
     await c.query(`INSERT INTO app_meta (key, value) VALUES ('dataset', $1), ('source_dir', $2), ('as_of', $3)
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [d.dataset || 'original', d.source_dir || '', d.as_of]);
+    // DB 지속성 확인용: 첫 기동 시각은 한 번만 기록, 기동 횟수는 매번 증가(재배포 후에도 남아 있어야 함)
+    await c.query(`INSERT INTO app_meta (key, value) VALUES ('first_boot_at', now()::text) ON CONFLICT (key) DO NOTHING`);
+    await c.query(`INSERT INTO app_meta (key, value) VALUES ('boot_count', '1') ON CONFLICT (key) DO UPDATE SET value = (app_meta.value::int + 1)::text`);
   });
   return { dataset: d.dataset || 'original', agencies: d.agencies.length, rebates: d.rebates.length, deposits: d.deposits.length };
 }
