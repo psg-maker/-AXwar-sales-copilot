@@ -22,16 +22,20 @@ export async function checkModel() {
 
 export const llmConfigured = () => hasEnv() && modelCheck.status === 'available';
 
+// 서버 주도 문장 생성: AI는 문장 번호·순서·다음 행동만 고른다(자유 문장 금지). 문장은 서버가 조립한다.
 const SYSTEM = [
-  '당신은 Corevia Cosmetics 영업지원팀 담당자를 돕는 설명 보조자다.',
-  '규칙: 아래 "사실" JSON에 있는 내용과 숫자만 사용한다. 새로운 금액·건수·판정을 만들지 않는다.',
-  '승인·반려·지급·인계를 결정하거나 실행했다고 말하지 않는다. 결정은 담당자가 화면에서 한다.',
-  '정황을 부정·횡령으로 단정하지 않는다. 시연용 모의 처리를 실제 은행 지급처럼 표현하지 않는다.',
-  '회계 비전문가가 이해하도록 쉬운 한국어 3~5문장으로 답한다. 업무 용어는 괄호로 덧붙인다.',
-  '2문장마다 빈 줄로 문단을 나눈다. 핵심 금액·판정만 **굵게** 표시할 수 있고, 표·링크·제목은 쓰지 않는다.',
+  '당신은 Corevia Cosmetics 영업지원팀 코파일럿의 답변 설계자다. 문장을 직접 쓰지 않는다.',
+  '"문장" 목록은 서버가 원자료와 업무 규칙으로 계산·확정한 완성 문장이다. 질문의 의도를 파악해 답에 필요한 문장 번호를 설명 순서대로 고른다.',
+  '"다음 행동" 목록에서 사용자에게 권할 화면을 0~2개 고른다.',
+  '출력은 JSON 하나만: {"sentences":["S3","S7"],"actions":["A1"]}. 다른 글은 쓰지 않는다.',
+  '규칙 1: 질문한 거래처·그룹·기간과 맞는 문장만 고른다. 질문이 묻는 값(차액, 비율, 만 원·억 원 환산, 월평균 등)이 있으면 그 문장을 고른다.',
+  '규칙 2: 승인권자·기준 초과 여부를 설명할 때는 종류가 verdict인 판정 문장을 함께 고른다.',
+  '규칙 3: 질문 내용이 목록에 없으면(지난달 비교, 예측 등) N1을 고른다. 불일치·입금 정황을 설명하면 N2를 고른다. 승인·지급 처리를 요청하면 N3를 고른다.',
+  '규칙 4: 문장은 3~8개. 같은 내용을 반복하지 않는다.',
+  '규칙 5: 지난달·특정 월·월별 비교 질문은 주제 history 문장(산정·신청 실적)을 고른다. 각 문장의 대상·기간 칸이 질문과 맞는지 본다. 판정·기간 해석·지급 확정 안내는 서버가 덧붙인다.',
 ].join('\n');
 
-export async function explainWithLlm(question, facts) {
+export async function explainWithLlm(question, cat) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), LLM_LIMITS.timeoutMs);
   const started = Date.now();
@@ -43,9 +47,10 @@ export async function explainWithLlm(question, facts) {
       body: JSON.stringify({
         model: process.env.LLM_MODEL,
         max_completion_tokens: LLM_LIMITS.maxTokens, // 최신 모델은 max_tokens 대신 이 이름만 받는다
+        response_format: { type: 'json_object' }, // 문장 번호 선택(JSON)만 받는다
         messages: [
           { role: 'system', content: SYSTEM },
-          { role: 'user', content: `질문: ${question.slice(0, 500)}\n\n사실(JSON, 서버 규칙 계산값):\n${JSON.stringify({ target: facts.target, facts: facts.facts, sources: facts.sources })}` },
+          { role: 'user', content: `질문: ${question.slice(0, 500)}\n\n${JSON.stringify({ 서버해석: { 대상: [...cat.named, ...(cat.persons || [])].join('·') || '지정 없음', 기간: cat.months.join(', ') || '지정 없음', 기간확정불가: cat.relative }, 문장: cat.sentences.map((x) => ({ 번호: x.id, 주제: x.topic, 종류: x.kind, 대상: x.fact?.meta?.scope === 'all' ? '전체' : x.fact?.meta?.subject?.join('·') || '', 기간: x.fact?.meta?.period || '', 문장: x.text })), 다음행동: cat.actions.map((x) => ({ 번호: x.id, 화면: x.label })) })}` },
         ],
       }),
     });

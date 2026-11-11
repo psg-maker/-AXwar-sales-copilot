@@ -6,13 +6,15 @@ import {
 } from '../public/rules.js';
 import { allowedActions, blockedReasons } from '../public/actions.js';
 import { loadSource } from './db.js';
+import * as Demo from './demo.js';
 import { HttpError } from './http.js';
 
 export const AS_OF = '2026-07-01';
 export const THIS_MONTH = '2026-06'; // 가정: 기준일에 미지급인 6월 귀속분이 이번 달 지급 대상
 
-let SRC; // 원본은 기동 후 바뀌지 않으므로 한 번만 읽는다
-export async function source() { return (SRC ??= await loadSource()); }
+// 원본은 요청마다 DB(src_*)에서 다시 읽는다. 캐시하면 DB에 추가·정정된 자료가 재기동 전까지 탐지에 반영되지 않는다.
+// shortcut: 수백 행 규모라 매번 읽는다. 자료가 수만 행이 되면 변경 시각 기반 캐시로 바꾼다.
+export async function source() { return loadSource(); }
 
 const pad = (n) => String(n).padStart(3, '0');
 
@@ -27,7 +29,8 @@ export async function compute(c, sid) {
   const G = relatedGroups(agencies);
   const checks = monthlyChecks(agencies, src.rebates);
   const flags = depositFlags(agencies, src.deposits);
-  return { src, changes, requests, letters, agencies, G, checks, flags };
+  const demo = await Demo.load(c, sid); // 시연 전용(세션별)
+  return { src, changes, requests, letters, agencies, G, checks, flags, demo };
 }
 
 // 화면에 보내는 원본 필드(화면이 쓰는 것만). 전체 원본 행·파일은 API로 내보내지 않는다.
@@ -56,6 +59,7 @@ export function publicState(s, sid) {
     changes: s.changes,
     letters: s.letters,
     requests: s.requests.map((r) => ({ ...r, allowed_actions: allowedActions(r), blocked_reasons: blockedReasons(r) })),
+    demo: { ...s.demo, dept: Demo.DEPT },
   };
 }
 
@@ -247,7 +251,7 @@ export async function saveLetter(c, sid, agencyId, body) {
 }
 
 export async function resetSession(c, sid) {
-  for (const t of ['request_events', 'request_rebates', 'payout_requests', 'master_changes', 'letters', 'idempotency_keys']) {
+  for (const t of ['request_events', 'request_rebates', 'payout_requests', 'master_changes', 'letters', 'idempotency_keys', 'dept_requests', 'demo_schedules']) {
     await c.query(`DELETE FROM ${t} WHERE session_id = $1`, [sid]);
   }
 }

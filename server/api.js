@@ -3,7 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { send, readJson, HttpError } from './http.js';
 import { query, tx } from './db.js';
 import * as W from './workflow.js';
-import { buildFacts, ruleText, checkClaims } from '../public/explain.js';
+import * as Demo from './demo.js';
+import { buildFacts, ruleText, buildCatalog, composePlan, scopeProblem } from '../public/explain.js';
 import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -131,11 +132,12 @@ export async function handleApi(req, res, pathname) {
       const question = str(body.question, 'question', 500).trim();
       if (!question) throw new HttpError(400, 'BAD_INPUT', '질문을 입력하세요.');
       const ctxId = body.agency_id ? str(body.agency_id, 'agency_id', 20) : undefined;
-      const { facts, useLlm } = await tx(async (c) => {
+      const { facts, cat, problem, useLlm } = await tx(async (c) => {
         await W.lockSession(c, sid);
         const s = W.publicState(await W.compute(c, sid), sid);
         const f = buildFacts(question, s, { agency_id: ctxId });
-        let ok = llmConfigured() && !['write', 'draft', 'unknown'].includes(f.intent);
+        // 처리 요청(write)·요청서(draft)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
+        let ok = llmConfigured() && !['write', 'draft'].includes(f.intent);
         if (ok) {
           // 한도: 세션당 하루 20회, 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
           const ses = (await c.query(`UPDATE sessions SET llm_count = CASE WHEN llm_day = current_date THEN llm_count + 1 ELSE 1 END, llm_day = current_date
@@ -144,24 +146,38 @@ export async function handleApi(req, res, pathname) {
           ok = ses <= LLM_LIMITS.perSessionPerDay && tot <= LLM_LIMITS.totalPerDay;
           f.limited = !ok;
         }
-        return { facts: f, useLlm: ok };
+        return { facts: f, cat: ok ? buildCatalog(question, s, { agency_id: ctxId }) : null, problem: scopeProblem(question, s, { agency_id: ctxId }, f.intent), useLlm: ok };
       });
-      let answer = ruleText(facts), source = 'rules', error = null, latency = null, warn = [], usage = null, model = null;
+      let answer = ruleText(facts), source = 'rules', error = null, latency = null, usage = null, model = null, raw = null;
+      let validation = null, shown = facts; // shown: 화면에 보낼 의도·대상·사실·링크
+      // 대상·기간을 확정할 수 없는 질문이면 규칙 답변도 금액·판정 없이 안내만 한다
+      if (problem) { answer = problem; shown = { ...facts, facts: [] }; }
       if (useLlm) {
         try {
-          const r = await explainWithLlm(question, facts);
-          answer = r.text; source = 'llm'; latency = r.latency; usage = r.usage; model = r.model;
-          warn = checkClaims(answer, facts);
+          const r = await explainWithLlm(question, cat);
+          latency = r.latency; usage = r.usage; model = r.model; raw = r.text;
+          validation = composePlan(r.text, cat);
+          // 서버 문장으로 조립·검증된 경우에만 AI 선택 답을 보여 준다. 실패하면 규칙 답변(AI 원문은 로그에만).
+          if (validation.ok) { answer = validation.text; source = 'llm'; shown = { ...facts, ...validation }; } else error = `validation: ${validation.reasons.join(' / ')}`.slice(0, 500);
         } catch (e) { error = e.name === 'AbortError' ? 'timeout' : e.message; usage = e.usage || null; }
       }
       await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer, input_tokens, output_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
-        [sid, question, source, model, latency, error, answer, usage?.input_tokens ?? null, usage?.output_tokens ?? null]).catch(() => {});
+        [sid, question, source, model, latency, error, raw ?? answer, usage?.input_tokens ?? null, usage?.output_tokens ?? null]).catch(() => {});
+      const warn = [];
       return send(res, 200, {
-        ok: true, intent: facts.intent, target: facts.target, facts: facts.facts, sources: facts.sources, links: facts.links,
-        answer, source, fallback_reason: source === 'rules' && useLlm ? 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.' : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
+        ok: true, intent: shown.intent, target: shown.target, facts: shown.facts, sources: shown.sources, links: shown.links,
+        answer, source, validation: validation && { ok: validation.ok, reasons: validation.reasons, added_verdicts: validation.added_verdicts || [], dropped: validation.dropped || [] },
+        fallback_reason: source === 'rules' && useLlm ? (validation && !validation.ok ? 'AI 설명이 서버 사실 검증을 통과하지 못해 규칙 기반 답변을 표시합니다.' : 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.') : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
         number_warning: warn.length ? `서버 사실과 확인되지 않는 값이 있습니다: ${warn.map((w) => `${w.type} ${w.text}`).join(', ')}` : null,
         unknown_numbers: warn, usage, model, error_kind: error ? (error === 'timeout' ? 'timeout' : 'llm_error') : null,
       });
+    }
+
+    if (m === 'POST' && pathname === '/api/demo') { // 시연 비콘·타 부서 확인 요청(이 세션의 시연 표만 바꿈)
+      const body = await readJson(req);
+      allowOnly(body, ['action', 'dup_key', 'id', 'step', 'note']);
+      if (typeof body.action !== 'string') throw new HttpError(400, 'BAD_INPUT', 'action이 필요합니다.');
+      return await write(req, res, sid, body, (c) => Demo.act(c, sid, body));
     }
 
     if (m === 'POST' && pathname === '/api/reset') {

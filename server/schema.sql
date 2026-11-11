@@ -86,3 +86,18 @@ CREATE TABLE IF NOT EXISTS ai_logs (
 );
 ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS input_tokens integer;
 ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS output_tokens integer;
+
+-- 시연 전용(세션별 격리): 입금 예정 기록(원자료 회수 입금과 다른 모델)과 타 부서 확인 요청. 원자료 표와 무관하게 이 세션 행만 만들고 지운다.
+CREATE TABLE IF NOT EXISTS demo_schedules (
+  session_id uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
+  schedule_id text NOT NULL,
+  doc jsonb NOT NULL,
+  PRIMARY KEY (session_id, schedule_id)
+);
+CREATE TABLE IF NOT EXISTS dept_requests (
+  session_id uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
+  dept_request_id text NOT NULL,
+  status text NOT NULL,
+  doc jsonb NOT NULL,
+  PRIMARY KEY (session_id, dept_request_id)
+);

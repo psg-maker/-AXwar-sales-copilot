@@ -11,7 +11,10 @@
     "build-data": "node scripts/build-data.mjs",
     "test": "node scripts/test-rules.mjs",
     "test:server": "node scripts/test-server.mjs",
-    "test:sample": "node scripts/test-sample.mjs"
+    "test:sample": "node scripts/test-sample.mjs",
+    "test:claims": "node scripts/test-claims.mjs",
+    "test:anomaly": "node scripts/test-anomaly.mjs",
+    "test:demo": "node scripts/test-demo.mjs"
   },
   "dependencies": {
     "pg": "8.23.1"

@@ -65,6 +65,8 @@ tr.bad td { background: var(--bad-bg); }
 .pill.warn { background: var(--warn-bg); color: var(--warn); }
 .pill.ok { background: var(--ok-bg); color: var(--ok); }
 .note { background: #f0f4fa; border: 1px solid #d5e0f2; border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.note.ok { background: #eef8f0; border-color: #bfe3c8; }
+.card { border: 1px solid #dfe3ea; border-radius: 8px; padding: 10px 14px; margin: 10px 0; min-width: 0; overflow-x: auto; }
 .kv { display: grid; grid-template-columns: 140px 1fr; gap: 4px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }

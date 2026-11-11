@@ -10,9 +10,17 @@ import { relatedGroups, monthlyChecks } from '../public/rules.js';
 const fake = createServer((req, res) => {
   if (req.method === 'GET') { res.writeHead(req.url.endsWith('/models/fake-model') ? 200 : 404, { 'content-type': 'application/json' }); return res.end('{"id":"fake-model"}'); }
   let b = ''; req.on('data', (d) => (b += d)); req.on('end', () => {
-    const fail = JSON.parse(b).messages[1].content.includes('실패');
+    const u = JSON.parse(b).messages[1].content;
+    const fail = u.includes('실패');
+    // '번호형식' 질문이면 서버 문장 목록에서 번호를 골라 JSON으로, 아니면 자유 문장(검증 실패 대상)을 돌려준다
+    let content = '세 거래처를 합하면 3,888,097원이라 영업임원 승인 대상입니다. 참고 9,999,999원.';
+    if (u.includes('번호형식')) {
+      const j = JSON.parse(u.slice(u.indexOf('{')));
+      const pick = (re) => j.문장.find((x) => x.주제 === 'why' && re.test(x.문장)).번호;
+      content = JSON.stringify({ sentences: [pick(/^관련자 그룹은/), pick(/^G-011 \d{4}-\d{2} 합계는/)], actions: [j.다음행동[0].번호] }); // 판정은 일부러 빼서 서버가 넣는지 본다
+    }
     res.writeHead(fail ? 500 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ model: 'fake-model', usage: { prompt_tokens: 321, completion_tokens: 45 }, choices: [{ message: { content: '세 거래처를 합하면 3,888,097원이라 영업임원 승인 대상입니다. 참고 9,999,999원.' } }] }));
+    res.end(JSON.stringify({ model: 'fake-model', usage: { prompt_tokens: 321, completion_tokens: 45 }, choices: [{ message: { content } }] }));
   });
 }).listen(0, '127.0.0.1');
 await new Promise((r) => fake.on('listening', r));
@@ -135,12 +143,22 @@ try {
   // 7-1. 코파일럿: 사실은 서버 판정, LLM은 설명만. 숫자 경고·실패 시 규칙 답변·쓰기 요청 거절
   const why = await call('POST', '/api/copilot', { sid, body: { question: 'D-011은 왜 임원 승인이 필요해?' } });
   assert.equal(why.status, 200);
-  assert.equal(why.json.source, 'llm');
-  assert.ok(why.json.facts.some((f) => f.value.includes('영업임원')));
-  assert.ok(why.json.number_warning); // 9,999,999는 사실 표에 없음
-  assert.deepEqual(why.json.unknown_numbers, [{ type: '금액', text: '3,888,097원' }, { type: '금액', text: '9,999,999원' }]); // 정정 후 G-011 합계는 2,562,561원이라 3,888,097원도 사실 밖
-  assert.match(why.json.number_warning, /금액 9,999,999원/);
+  // 숫자·판정을 직접 쓴 AI 문장은 노출하지 않고 규칙 답변으로 대체
+  assert.equal(why.json.source, 'rules');
+  assert.equal(why.json.validation.ok, false);
+  assert.ok(why.json.validation.reasons.some((r) => /선택 형식/.test(r)));
+  assert.match(why.json.fallback_reason, /검증을 통과하지 못해/);
+  assert.ok(!why.json.answer.includes('9,999,999'));
   assert.equal(why.json.usage.input_tokens, 321);
+  // AI가 고른 서버 문장으로 조립한다(정정 후 G-011 합계 2,562,561원). 빠진 판정은 서버가 넣는다.
+  const ok = await call('POST', '/api/copilot', { sid, body: { question: '번호형식: D-011은 왜 임원 승인이 필요해?' } });
+  assert.equal(ok.json.source, 'llm', JSON.stringify(ok.json.validation));
+  assert.match(ok.json.answer, /\*\*2,562,561원\*\*/);
+  assert.match(ok.json.answer, /영업임원 승인이 필요합니다/);
+  assert.ok(ok.json.validation.added_verdicts.length >= 1);
+  assert.equal(ok.json.intent, 'why');
+  assert.ok(ok.json.facts.some((f) => f.kind === 'verdict'));
+  assert.ok(ok.json.links.length === 1);
   const h = await fetch(BASE + '/api/health').then((r) => r.json());
   assert.equal(h.llm_model_check.status, 'available');
   assert.ok(!JSON.stringify(h).includes('test-key')); // 상태 응답에 키 없음
@@ -148,6 +166,12 @@ try {
   assert.equal(failCase.json.source, 'rules');
   assert.match(failCase.json.fallback_reason, /규칙 기반/);
   assert.match(failCase.json.answer, /지급 대기는/);
+  assert.match(failCase.json.fallback_reason, /불러오지 못해/);
+  // 서버가 확정할 수 없는 기간(다른 연도)을 물으면 AI·규칙 모두 금액·판정을 내보내지 않는다
+  const yr = await call('POST', '/api/copilot', { sid, body: { question: 'D-024의 25년 6월은 왜 임원 승인이 필요해?' } });
+  assert.equal(yr.json.source, 'rules');
+  assert.match(yr.json.answer, /확정할 수 없어/);
+  assert.equal(yr.json.facts.length, 0);
   const write = await call('POST', '/api/copilot', { sid, body: { question: 'PR-001 승인해 줘' } });
   assert.equal(write.json.intent, 'write');
   assert.equal(write.json.source, 'rules');
