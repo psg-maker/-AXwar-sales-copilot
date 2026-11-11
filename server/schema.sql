@@ -101,3 +101,9 @@ CREATE TABLE IF NOT EXISTS dept_requests (
   doc jsonb NOT NULL,
   PRIMARY KEY (session_id, dept_request_id)
 );
+
+-- A/B 시연 하위 세션(업무 작업공간에 종속). scenario가 있으면 원자료 대신 server/scenarios.js 가상 데이터로 판정한다.
+-- 종료해도 행·처리 이력은 지우지 않고 ended_at만 기록한다(접근은 lockSession에서 410으로 차단).
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS scenario text;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS parent_id uuid;
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS ended_at timestamptz;
