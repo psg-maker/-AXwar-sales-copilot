@@ -838,6 +838,11 @@ say('ai', '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금�
 // 이상 징후·할 일·지급 요청 화면으로 갈 때는 서버 상태를 다시 받아 그린다(자료가 바뀌었는데 예전 경고가 남지 않게)
 setInterval(() => { if (STATE && document.visibilityState === 'visible' && pagePath().split('/')[0] === 'issues' && !busy && !document.querySelector('#view input:focus, #view textarea:focus, #view select:focus')) refresh(); }, 5000);
 addEventListener('hashchange', () => { route(); if (workState) refresh(); });
+const guide = $('#user-guide');
+let guideOpener;
+$('#open-guide').addEventListener('click', (e) => { guideOpener = e.currentTarget; guide.showModal(); $('#guide-title').focus(); });
+$('#close-guide').addEventListener('click', () => guide.close());
+guide.addEventListener('close', () => guideOpener?.focus());
 saveDemo();
 route();
 startSession();
