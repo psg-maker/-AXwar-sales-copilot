@@ -169,3 +169,14 @@ summary { cursor: pointer; }
 }
 
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+[hidden] { display: none !important; }
+.demo-menu { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+.demo-menu button { text-align: left; background: var(--mock-bg); border-color: #bda9ef; color: var(--mock); }
+.demo-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 20px; border-bottom: 2px solid var(--mock); background: var(--mock-bg); color: var(--mock); }
+.demo-mode .mainwrap { border: 2px solid #bda9ef; background: #faf8ff; }
+.demo-mode .conn.ok { background: var(--mock-bg); color: var(--mock); border-color: #bda9ef; }
+.demo-disclaimer { border-left: 4px solid var(--mock); background: var(--mock-bg); }
+.demo-steps { padding-left: 24px; }
+.demo-steps li { margin: 8px 0; }
+.short-note { min-height: 72px; display: block; margin: 6px 0 10px; }
+@media (max-width: 899px) { .demo-menu { flex-basis: 100%; margin-top: 8px; } }

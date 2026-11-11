@@ -28,14 +28,30 @@ const agency = (id) => AG.find((a) => a.agency_id === id);
 
 // ---------- 서버 API ----------
 const SID_KEY = 'w07.session';
-let SID = null;
+const DEMO_KEY = 'w07.demo';
+let SID = null, DEMO = null, workState = null, demoState = null, cpContext = null, routeNotice = '';
+try { const saved = JSON.parse(sessionStorage.getItem(DEMO_KEY)); if (saved?.sid && ['A', 'B'].includes(saved.scenario)) DEMO = saved; } catch {}
+const isDemo = () => /^#\/demo(?:\/|$)/.test(location.hash);
+const currentSid = () => isDemo() ? DEMO?.sid : SID;
+const pagePath = () => location.hash.replace(/^#\/demo(?=\/|$)/, '#').replace(/^#\/?/, '');
+const contextLink = (href, demo = isDemo()) => demo && /^#\/(?!demo(?:\/|$))/.test(href) ? href.replace('#/', '#/demo/').replace(/\/$/, '') : href;
+function saveDemo() {
+  try { if (DEMO) sessionStorage.setItem(DEMO_KEY, JSON.stringify(DEMO)); else sessionStorage.removeItem(DEMO_KEY); } catch {}
+  $('#demo-link').hidden = !DEMO;
+}
+function leaveDemo(message = '') {
+  DEMO = null; demoState = null; saveDemo();
+  routeNotice = message;
+  location.hash = '#/';
+  route();
+}
 try { SID = localStorage.getItem(SID_KEY); } catch {}
 class ApiError extends Error { constructor(status, code, reason, extra) { super(reason); Object.assign(this, { status, code, reason, extra }); } }
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
-async function api(method, path, body, { key, timeout = 20000 } = {}) {
+async function api(method, path, body, { key, timeout = 20000, sid = currentSid(), demo = isDemo() } = {}) {
   const headers = { 'content-type': 'application/json' };
-  if (SID) headers['x-session-id'] = SID;
+  if (sid) headers['x-session-id'] = sid;
   if (key) headers['idempotency-key'] = key;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
@@ -43,17 +59,25 @@ async function api(method, path, body, { key, timeout = 20000 } = {}) {
   try {
     r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal });
   } catch {
-    throw new ApiError(0, 'NETWORK', method === 'GET' ? '자료를 불러오지 못했습니다.' : '서버 처리 결과를 확인하지 못했습니다. 최신 상태를 다시 불러와 처리 여부를 확인해 주세요.');
+    throw Object.assign(new ApiError(0, 'NETWORK', method === 'GET' ? '자료를 불러오지 못했습니다.' : '서버 처리 결과를 확인하지 못했습니다. 최신 상태를 다시 불러와 처리 여부를 확인해 주세요.'), { demo, sid });
   } finally { clearTimeout(timer); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ApiError(r.status, j.error || 'ERROR', j.reason || '요청을 처리하지 못했습니다.', j);
+  if (!r.ok) throw Object.assign(new ApiError(r.status, j.error || 'ERROR', j.reason || '요청을 처리하지 못했습니다.', j), { demo, sid });
   return j;
 }
 
 function applyState(st) {
+  if (st.scenario) {
+    if (st.session_id !== DEMO?.sid) return;
+    demoState = st;
+  } else {
+    workState = st;
+    SID = st.session_id;
+    try { localStorage.setItem(SID_KEY, SID); } catch {}
+  }
+}
+function selectState(st) {
   STATE = st;
-  SID = st.session_id;
-  try { localStorage.setItem(SID_KEY, SID); } catch {}
   D = st.source;
   AG = st.agencies;
   const groupOf = new Map();
@@ -68,7 +92,7 @@ function applyState(st) {
 function setConn(kind) {
   const el = $('#conn');
   if (!el) return;
-  const t = { ok: ['ok', `서버 확정 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 동기화 · 시연 작업공간${STATE?.dataset === 'sample' ? ' · 합성 시험 데이터' : ''}`], wait: ['wait', '서버 연결 중…'], down: ['down', '서버 연결 안 됨 · 저장되지 않습니다'] }[kind];
+  const t = { ok: ['ok', `서버 확정 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 동기화 · ${isDemo() ? `시연 ${DEMO?.scenario} · 가상 데이터` : '업무 작업공간'}${STATE?.dataset === 'sample' ? ' · 합성 시험 데이터' : ''}`], wait: ['wait', '서버 연결 중…'], down: ['down', '서버 연결 안 됨 · 저장되지 않습니다'] }[kind];
   el.className = `conn ${t[0]}`;
   el.textContent = t[1];
 }
@@ -84,6 +108,11 @@ function notify(msg, kind = 'bad', html = false) {
 // 서버 오류를 사용자 문구로. 오래된 화면이면 최신 상태를 다시 불러온다.
 async function handleError(e) {
   if (!(e instanceof ApiError)) { notify(`처리 중 오류가 발생했습니다: ${e.message}`); return; }
+  if (e.demo && ['DEMO_ENDED', 'NO_SESSION', 'DEMO_NOT_RESTORABLE'].includes(e.code)) {
+    if (e.sid === DEMO?.sid) { leaveDemo('종료된 시연입니다'); await refresh(); }
+    return;
+  }
+  if (e.demo !== undefined && (e.demo !== isDemo() || e.sid !== currentSid())) return;
   if (e.code === 'NO_SESSION') { await startSession(true); notify('작업공간을 찾을 수 없어 새로 시작했습니다.', 'warn'); return; }
   if (e.code === 'BATCH_FAILED') {
     notify(`${esc(e.reason)}<ul>${(e.extra.failures || []).map((f) => `<li>${esc(f.request_id)}: ${esc(f.reason)}</li>`).join('')}</ul>`, 'warn', true);
@@ -99,12 +128,14 @@ let busy = false;
 async function run(btn, fn, okMsg) {
   if (busy) return null;
   busy = true;
+  const sid = currentSid();
   const label = btn?.textContent;
   if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
   try {
     const out = await fn();
     WROTE = ++SEQ;
     applyState(out.state);
+    if (sid !== currentSid()) return out;
     keepPlace(route);
     notify(okMsg ? (typeof okMsg === 'function' ? okMsg(out.result) : okMsg) : '', 'ok');
     return out;
@@ -116,7 +147,15 @@ async function run(btn, fn, okMsg) {
 }
 const post = (path, body) => api('POST', path, body, { key: newKey() });
 let SEQ = 0, WROTE = 0; // 조회 순서: 쓰기 뒤에 시작된 조회만 화면에 반영
-async function refresh() { const my = ++SEQ; try { const st = (await api('GET', '/api/state')).state; if (my < WROTE) return; applyState(st); keepPlace(route); } catch (e) { await handleError(e); } }
+async function refresh() {
+  const my = ++SEQ, sid = currentSid();
+  try {
+    const st = (await api('GET', '/api/state')).state;
+    if (my < WROTE) return;
+    applyState(st);
+    if (sid === currentSid()) keepPlace(route);
+  } catch (e) { await handleError(e); }
+}
 
 // 같은 화면을 다시 그릴 때 스크롤·포커스 위치를 되살린다(합의 T7).
 function keepPlace(render) {
@@ -138,6 +177,7 @@ const reqForRebate = (rid) => STATE.requests.find((r) => r.status !== '취소' &
 const ACTION_LABEL = {
   receive_reply: '증빙 확인 완료 → 보류 해제', request_more: '소명 보완 요청', team_approve: '팀 승인(전결)', team_reject: '반려', submit_exec: '임원에게 상신', exec_approve: '임원 승인 회신(모의)', exec_reject: '임원 반려 회신(모의)', handoff: '회계팀에 지급 준비 인계', mock_paid: '지급 처리 결과 기록(모의 회신)', mock_failed: '지급 실패 회신(모의)', acct_reject: '회계 반려(모의)', reprocess: '재처리 후 다시 승인 상태로', withdraw: '요청 취소(새 판정으로 다시 작성)',
 };
+const actionLabel = (action) => ACTION_LABEL[action] + (STATE?.scenario && !ACTION_LABEL[action].includes('모의') ? '(모의)' : '');
 const STATUS_PILL = { '지급 처리 기록(모의)': 'ok', '지급 실패(모의)': 'bad', '재검토 필요': 'bad', 취소: '', '소명 대기': 'bad', '회신 확인': 'warn', '내부 검토 완료': 'warn', 작성됨: 'warn', '임원 승인 대기': 'warn', 승인: 'ok', 반려: 'bad', '회계 인계': 'ok' };
 
 // ---------- 공통 계산 ----------
@@ -315,7 +355,7 @@ function changesView(preset = '') {
     </form>
     <h2>변경 내역 (${list.length}건)</h2>
     ${list.length ? list.slice().reverse().map((c) => changeCard(c)).join('') : '<p class="muted">아직 변경 기록이 없습니다.</p>'}
-    <p><button class="ghost" data-reset="1">시연 데이터 전체 초기화</button> <span class="muted">변경·지급 요청·소명 요청(모의)을 모두 지웁니다. 원본에는 영향 없음.</span></p>`;
+    ${STATE.scenario ? '' : `<p><button class="ghost" data-reset="1">시연 데이터 전체 초기화</button> <span class="muted">변경·지급 요청·소명 요청(모의)을 모두 지웁니다. 원본에는 영향 없음.</span></p>`}`;
 }
 
 function changeCard(c) {
@@ -382,6 +422,7 @@ const DEMO_DONE = ['정정 완료', '반려', '종결(정상 확인)', '취소(�
 const demoSteps = (r) => (DEMO_DONE.includes(r.status) ? [] : !r.dup_open ? [['cancel', '영업지원팀: 요청 취소(근거 해소)']] : (DEMO_STEPS[r.status] || []).filter(([, , need]) => !need || need === r.result));
 const STEP_NOTE = { cancel: '중복 근거 해소로 요청 취소', reply_dup: '동일 거래 식별자 이중 등록 확인(시연 입력)', reply_split: '별도 거래로 확인(시연 입력)', reply_lack: '송장·정산서 사본이 없어 판단 불가(시연 입력)', hold: '증빙 도착 전까지 보류', request_more: '송장·정산서 사본 재요청', correct: '이중 등록분 삭제', reject: '이중 등록분 반려', confirm_ok: '정상 분할 입금으로 종결' };
 function demoCards() {
+  if (STATE.scenario) return '';
   const dm = STATE.demo || { duplicates: [], requests: [] };
   return dm.duplicates.map((d) => {
     const open = dm.requests.find((r) => r.dup_key === d.key && !DEMO_DONE.includes(r.status));
@@ -395,6 +436,7 @@ function demoCards() {
   }).join('');
 }
 function demoPanel() {
+  if (STATE.scenario) return '';
   const dm = STATE.demo || { schedules: [], duplicates: [], requests: [] };
   return `<section class="demo-area" aria-label="시연 제어와 타 부서 확인 요청"><h2>시연용 제어 <span class="tag mock">시연 데이터</span></h2>
     <div class="card"><p class="muted">버튼은 이 작업공간(세션)의 시연 전용 표에만 기록을 만들거나 지웁니다. 원자료와 G-011 탐지 결과는 바뀌지 않습니다. 부서 회신은 시연 입력이며 실제 회계팀 확인이 아닙니다.</p>
@@ -444,6 +486,7 @@ function issuesView() {
   return `<h1>확인 필요(이상 징후)</h1>
     <div class="note">규칙: 거래처별 월 장려금 <b>${krw(LIMIT_KRW)} 이하</b>는 영업지원팀 ${term('자체 승인', '전결')}, <b>초과</b>는 영업임원 승인. ${term('관련 거래처', '관련자')}는 합산해서 판단합니다. ${tag('src')}<br>
     이상 징후는 <b>확인이 필요한 사실·정황</b>이며 부정이나 고의를 판단한 것이 아닙니다. 서버가 원자료와 규칙으로 매번 다시 계산합니다.</div>
+    ${STATE.scenario ? reviewSummary() : ''}
     ${none ? '<p class="note ok"><b>현재 탐지된 이상 징후가 없습니다.</b></p>' : ''}
     <h2>① 서버 규칙으로 확인된 불일치</h2>
     ${confirmed || '<p class="muted">없음</p>'}
@@ -461,7 +504,7 @@ function issuesView() {
 
 function casesView() {
   const cases = loadCases();
-  return `<h1>소명 요청·검토 내역</h1><p class="muted">시연용 처리 ${tag('mock')} · 이 시연 작업공간(서버)에 저장되며 실제로 발송되지 않습니다.</p>
+  return `<h1>소명 요청·검토 내역</h1><p class="muted">시연용 처리 ${tag('mock')} · 이 작업공간(서버)에 저장되며 실제로 발송되지 않습니다.</p>
     <div class="note">회신과 증빙 접수는 <a href="#/payout">지급 요청</a>의 증빙 목록 한 곳에서 관리합니다. 여기에는 저장한 요청서와 연결된 요청의 진행 상황이 보입니다.</div>
     ${cases.length ? cases.map((c) => {
       const linked = loadReqs().filter((r) => r.unit_id === c.unit_id && r.evidence?.length);
@@ -503,7 +546,7 @@ function payoutView() {
   const approved = reqs.filter((r) => r.status === '승인');
   const handed = reqs.filter((r) => r.status === '회계 인계');
   const btns = (r) => r.allowed_actions.filter((a) => !a.form && ACTION_LABEL[a.action])
-    .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${ACTION_LABEL[a.action]}</button>`).join(' ')
+    .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${esc(actionLabel(a.action))}</button>`).join(' ')
     + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
   return `<h1>지급 요청(상신)</h1>
     <div class="note">지급 요청을 만들면 시스템이 <b>관련 거래처 확인 → 그룹 합산 → 필요한 승인자 결정</b>을 먼저 합니다 ${tag('derived')}.
@@ -522,8 +565,8 @@ function payoutView() {
         <td><button class="ghost" data-create="${esc(c.unit_id)}">요청 만들기</button></td></tr>`;
     }).join('')}</tbody></table></div>` : '<p class="muted">6월 지급 대기 건이 모두 요청에 담겼습니다.</p>'}
     <h2>요청 내역 (${reqs.length}건) ${tag('mock')}</h2>
-    ${waitTeam.length > 1 ? `<p><button data-bulk-approve="1">팀 승인 대기 ${waitTeam.length}건 한 번에 승인</button></p>` : ''}
-    ${approved.length > 1 ? `<p><button data-bulk-handoff="1">승인된 ${approved.length}건 회계팀에 인계</button></p>` : ''}
+    ${waitTeam.length > 1 ? `<p><button data-bulk-approve="1">팀 승인 대기 ${waitTeam.length}건 한 번에 승인${STATE.scenario ? '(모의)' : ''}</button></p>` : ''}
+    ${approved.length > 1 ? `<p><button data-bulk-handoff="1">승인된 ${approved.length}건 회계팀에 인계${STATE.scenario ? '(모의)' : ''}</button></p>` : ''}
     ${handed.length > 1 ? `<p><button data-bulk-paid="1">회계 인계 ${handed.length}건 처리 결과 일괄 기록(모의 회신)</button> <span class="muted">실제 은행 송금 확인이 아닙니다.</span></p>` : ''}
     ${reqs.length ? reqs.slice().reverse().map((r) => `<div class="todo request-card ${STATUS_PILL[r.status]}"><div class="body">
       <div class="request-state"><span class="pill ${STATUS_PILL[r.status]}">${esc(r.status)}</span><b>필요 승인 ${esc(r.required)}</b></div>
@@ -550,33 +593,129 @@ function payoutView() {
 
 function draftView(id) {
   return `<p><a href="#/agency/${esc(id)}">← ${esc(id)}</a></p><h1>소명 요청 초안 · ${esc(id)}</h1>
-    <p class="muted">규칙 기반 자동 초안 ${tag('mock')} — 내용을 확인·수정한 뒤 저장하세요. 이 시연 작업공간(서버)에 저장되며 실제로 발송되지 않습니다.</p>
+    <p class="muted">규칙 기반 자동 초안 ${tag('mock')} — 내용을 확인·수정한 뒤 저장하세요. 이 작업공간(서버)에 저장되며 실제로 발송되지 않습니다.</p>
     <label class="sr" for="draft">초안</label><textarea id="draft">${esc(draftLetter(id))}</textarea>
     <p><button id="save-case" data-id="${esc(id)}">소명 요청으로 저장</button> <a class="btn ghost" href="#/agency/${esc(id)}">취소</a></p>`;
 }
 
 // ---------- 라우터 ----------
+function reviewSummary() {
+  const items = STATE.review_items || [];
+  const section = (done) => items.filter((x) => x.done === done).map((x, i) => {
+    const req = loadReqs().find((r) => r.request_id === x.request_id);
+    return `<div class="card"><b>${esc(x.unit_id)} · ${esc(x.label)}</b><p><span class="pill ${done ? 'ok' : 'warn'}">${esc(x.state)}</span></p>
+      ${!done && x.kind === 'past' && req ? `<label for="past-${i}">사후 검토 근거</label><textarea id="past-${i}" class="short-note" required></textarea><button data-post-review="${esc(req.request_id)}" data-ver="${req.version}" data-note="past-${i}">사후 검토 기록</button>` : ''}
+      <a href="#/payout">지급 요청에서 확인</a></div>`;
+  }).join('');
+  return `<h2>확인 필요 항목 · 미해결</h2>${section(false) || '<p class="note ok"><b>미해결 확인 항목 0건</b></p>'}<h2>처리 이력(검토 완료)</h2>${section(true) || '<p class="muted">아직 검토 완료 항목이 없습니다.</p>'}`;
+}
+function demoHub() {
+  const reqs = loadReqs(), history = reqs.flatMap((r) => r.history);
+  const acted = (action) => history.some((h) => h.action === action);
+  const reached = (status) => reqs.some((r) => r.status === status) || history.some((h) => h.to === status);
+  const group = reqs.filter((r) => r.members.length > 1);
+  const groupActed = (action) => group.some((r) => r.history.some((h) => h.action === action));
+  const steps = STATE.scenario.id === 'A' ? [
+    ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인', acted('team_approve'), 'payout'],
+    ['회계 인계', acted('handoff'), 'payout'], ['모의 지급 기록', acted('mock_paid'), 'payout'],
+  ] : [
+    ['초기 요청(각각 팀 승인 대상)', reqs.some((r) => r.members.length === 1 && r.history[0]?.to === '작성됨'), 'payout'],
+    ['관련자 증빙 접수 기록', STATE.changes.length > 0, ''],
+    ['재검토·취소', reached('재검토 필요') && reached('취소'), 'payout'],
+    ['그룹 요청(소명 대기)', group.some((r) => r.history.some((h) => h.to === '소명 대기')), 'payout'],
+    // 보류 = 소명 대기 중 증빙 '불충분' 기록, 재요청 = 보완 요청서 저장(rules.js에 별도 보류 상태 없음)
+    ['증빙 부족(보류)·재요청', group.some((r) => r.history.some((h) => h.action === 'evidence' && /→ 불충분$/.test(h.note))) && STATE.letters.length > 0, 'payout'],
+    ['모의 회신(증빙 모두 받음 → 회신 확인)', groupActed('receive_reply'), 'payout'],
+    ['내부 검토', groupActed('internal_review'), 'payout'],
+    ['사후 검토', (STATE.review_items || []).some((x) => x.kind === 'past' && x.done), ''],
+    ['임원 상신·모의 승인', groupActed('submit_exec') && groupActed('exec_approve'), 'payout'],
+    ['회계 인계', groupActed('handoff'), 'payout'], ['모의 지급 기록', groupActed('mock_paid'), 'payout'],
+  ];
+  const acct = STATE.accounting || { blocked: [], ready: [], tasks: [] };
+  const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.request_id)} · ${esc(r.unit_id)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(p.agency_id)} · ${esc(p.rebate_id)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
+  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><b>가상 데이터·모의 처리, 종료 시 다시 열 수 없음</b><p>${STATE.scenario.id === 'A' ? '요청 작성 → 팀 승인 → 회계 인계 → 모의 지급 기록' : '관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → 회계 인계'}</p></div>
+    <nav class="filters" aria-label="시연 화면">${[['payout','지급 요청'],['issues','확인 필요'],['cases','소명 요청'],['changes','변경 이력'],['agencies','거래처']].map(([p,l]) => `<a class="btn ghost" href="#/${p}">${l}</a>`).join('')}</nav>
+    <h2>진행 단계</h2><ol class="demo-steps">${steps.map(([label, done, page]) => `<li><span class="pill ${done ? 'ok' : 'warn'}">${done ? '기록 있음' : '미완료'}</span> <a href="#/${page}">${label}</a></li>`).join('')}</ol>
+    ${STATE.scenario.evidence_change && !STATE.changes.length ? '<button data-scenario-change="1">관련자 증빙 접수 기록(모의)</button>' : ''}
+    ${reviewSummary()}<h2>회계팀 영향</h2><p class="note">회계팀 업무는 승인된 요청만 생성되며 모의 처리입니다.</p>
+    ${table('인계 차단 사유', acct.blocked)}${table('인계 가능', acct.ready)}${table('생성된 회계 업무', acct.tasks, true)}<p><button class="ghost" data-end-demo="1">시연 종료</button></p>`;
+}
+function rewriteLinks(root) {
+  if (isDemo()) root.querySelectorAll('a[href^="#/"]').forEach((a) => a.setAttribute('href', contextLink(a.getAttribute('href'))));
+}
 function route(samePage = false) {
-  const [, page = '', arg = ''] = location.hash.split('/');
-  const view = { '': home, agencies: () => agenciesView(), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || home;
-  $('#view').innerHTML = view();
+  if (isDemo() && !DEMO) { leaveDemo('진행 중인 시연이 없습니다. A/B 시작 버튼으로 새로 시작하세요.'); return; }
+  const demo = isDemo();
+  const st = demo ? demoState : workState;
+  document.body.classList.toggle('demo-mode', demo);
+  $('#demo-banner').hidden = !demo;
+  $('#demo-banner-text').textContent = demo ? `시연 ${DEMO.scenario} · 가상 데이터(원자료 아님) · 승인·회신·지급은 모의` : '';
+  saveDemo();
+  if (!st) { setConn('wait'); $('#view').innerHTML = '<p class="muted">자료를 불러오는 중…</p>'; return; }
+  selectState(st);
+  if (cpContext !== st.session_id) {
+    say('ai', esc(demo ? `— 시연 ${st.scenario.id} 가상 데이터 기준 —` : '— 업무 작업공간 기준 —'));
+    cpContext = st.session_id;
+  }
+  const [page = '', arg = ''] = pagePath().split('/');
+  const view = { '': demo ? demoHub : home, agencies: () => agenciesView(), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || (demo ? demoHub : home);
+  $('#view').innerHTML = (demo && st.scenario.id === 'B' ? '<p class="note demo-disclaimer"><b>G-011 참고 구조의 가상 그룹이며 실제 G-011 처리 결과가 아님</b></p>' : '') + view();
+  rewriteLinks($('#view'));
   showCurrent();
-  document.querySelectorAll('.side a').forEach((a) => a.classList.toggle('on', a.getAttribute('href') === `#/${page}`));
-  document.querySelectorAll('.side a').forEach((a) => (a.getAttribute('href') === `#/${page}` ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  document.querySelectorAll('.side a').forEach((a) => {
+    const active = a.getAttribute('href') === (demo ? '#/demo' : `#/${page}`);
+    a.classList.toggle('on', active);
+    if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  if (routeNotice) notify(routeNotice, 'warn');
+  else if (samePage !== true) notify('');
   if (samePage === true) return;
-  notify('');
   $('#view').focus({ preventScroll: true });
   $('#view').scrollTop = 0;
 }
 
+async function startDemo(scenario, btn) {
+  if (busy || !SID) return;
+  busy = true; btn.disabled = true;
+  try {
+    const out = await api('POST', '/api/demo-session', { scenario }, { sid: SID, demo: false, key: newKey() });
+    DEMO = { sid: out.demo_session_id, scenario: out.scenario };
+    demoState = null; saveDemo(); applyState(out.state);
+    location.hash = '#/demo'; route();
+  } catch (e) { await handleError(e); }
+  finally { busy = false; btn.disabled = false; }
+}
+async function endDemo(btn) {
+  if (busy || !DEMO) return;
+  busy = true; btn.disabled = true;
+  try {
+    await api('POST', '/api/demo-session/end', {}, { sid: DEMO.sid, demo: true, key: newKey() });
+    leaveDemo(); await refresh();
+  } catch (e) { await handleError(e); }
+  finally { busy = false; if (btn.isConnected) btn.disabled = false; }
+}
+
 document.addEventListener('click', (e) => {
+  if (e.target.closest('a')) routeNotice = '';
   const t = e.target.closest('button');
   if (!t) return;
-  if (t.dataset.closeNotice) return notify('');
-  if (t.id === 'mk-case') location.hash = `#/draft/${t.dataset.id}`;
+  routeNotice = '';
+  if (t.dataset.startDemo) { startDemo(t.dataset.startDemo, t); return; }
+  if (t.dataset.endDemo) { endDemo(t); return; }
+  if (t.dataset.scenarioChange) {
+    run(t, () => post('/api/changes', STATE.scenario.evidence_change), (r) => `관련자 증빙 접수 기록(모의). 재검토 목록: ${r.impact.rechecked.join(', ') || '없음'}`); return;
+  }
+  if (t.dataset.postReview) {
+    const input = document.getElementById(t.dataset.note), note = input.value.trim();
+    if (!note) { notify('사후 검토 근거를 입력하세요.', 'warn'); input.focus(); return; }
+    run(t, () => post(`/api/requests/${t.dataset.postReview}/post-review`, { note, expected_version: Number(t.dataset.ver) }), '사후 검토를 기록했습니다(모의).'); return;
+  }
+  if (t.dataset.closeNotice) { routeNotice = ''; return notify(''); }
+  if (t.id === 'mk-case') location.hash = contextLink(`#/draft/${t.dataset.id}`);
   if (t.id === 'save-case') {
+    const sid = currentSid(), destination = contextLink('#/cases');
     run(t, () => post('/api/letters', { agency_id: t.dataset.id, body: $('#draft').value }), (id) => `${id} 소명 요청서를 저장했습니다(서버 저장). 실제 발송은 되지 않습니다.`)
-      .then((out) => { if (out) location.hash = '#/cases'; });
+      .then((out) => { if (out && sid === currentSid()) location.hash = destination; });
   }
   if (t.dataset.ask) ask(t.dataset.ask);
   if (t.dataset.retry) startSession();
@@ -626,11 +765,11 @@ document.addEventListener('change', (e) => {
 });
 function showCurrent() { const el = $('#chg-current'); if (el) el.textContent = agency($('#chg-agency').value)[$('#chg-field').value]; }
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { const v = e.target.value; $('#view').innerHTML = agenciesView(v); const q = $('#q'); q.focus(); q.setSelectionRange(v.length, v.length); }
+  if (e.target.id === 'q') { const v = e.target.value; const disclaimer = $('#view .demo-disclaimer')?.outerHTML || ''; $('#view').innerHTML = disclaimer + agenciesView(v); rewriteLinks($('#view')); const q = $('#q'); q.focus(); q.setSelectionRange(v.length, v.length); }
 });
 
 // ---------- 코파일럿: 서버가 확정한 사실 + 설명(LLM 또는 규칙). 판정·처리는 하지 않는다 ----------
-function renderAnswer(r) {
+function renderAnswer(r, demo = isDemo()) {
   const kindTag = { src: tag('src'), derived: tag('derived'), assume: tag('assume'), mock: tag('mock'), verdict: '<span class="tag neutral">판정·서버 고정</span>' };
   const head = `<section class="ans-head" aria-label="대상·답변 방식"><h3>대상·답변 방식</h3><span class="muted">대상: ${esc(r.target)}</span> ${r.source === 'llm' ? '<span class="tag derived">AI가 고른 서버 문장</span>' : '<span class="tag src">규칙 기반 답변</span>'}</section>`;
   const fallback = r.fallback_reason ? `<p class="muted">${esc(r.fallback_reason)}</p>` : '';
@@ -641,7 +780,7 @@ function renderAnswer(r) {
   const draft = r.intent === 'draft' && r.links.length ? `<pre>${esc(draftLetter(r.target))}</pre>` : '';
   const warn = r.unknown_numbers?.length ? `<div class="note warn ans-warn"><b>확인 필요</b> 설명에 서버 사실로 확인되지 않는 값이 있습니다. 숫자는 위 판정 사실이 기준입니다.<ul>${r.unknown_numbers.map((w) => `<li>${esc(w.type)}: ${esc(w.text)}</li>`).join('')}</ul></div>` : '';
   const src = r.sources.length ? `<details class="ans-src"><summary>근거·출처 (${r.sources.length})</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
-  const links = r.links.length ? `<div class="ans-links">${r.links.map((l) => `<a class="btn ghost" href="${esc(l.href)}">${esc(l.label)}</a>`).join('')}</div>` : '';
+  const links = r.links.length ? `<div class="ans-links">${r.links.map((l) => `<a class="btn ghost" href="${esc(contextLink(l.href, demo))}">${esc(l.label)}</a>`).join('')}</div>` : '';
   return `${head}${fallback}${body}<section class="ans-facts" aria-label="서버 판정 사실">${facts}${warn}</section><section class="ans-evidence" aria-label="근거·출처·이동"><h3>근거·출처·이동</h3>${draft}${src}${links}</section>`;
 }
 
@@ -653,8 +792,11 @@ function say(who, html) {
   $('#cp-log').scrollTop = $('#cp-log').scrollHeight;
 }
 async function ask(q) {
+  if (!STATE || STATE.session_id !== currentSid()) { notify('자료를 불러온 뒤 질문해 주세요.', 'warn'); return; }
   say('me', esc(q));
-  const ctxId = location.hash.startsWith('#/agency/') || location.hash.startsWith('#/draft/') ? location.hash.split('/')[2] : undefined;
+  const sid = currentSid(), demo = isDemo();
+  const [page, arg] = pagePath().split('/');
+  const ctxId = ['agency', 'draft'].includes(page) ? arg : undefined;
   const wait = document.createElement('div');
   wait.className = 'msg ai';
   wait.textContent = '근거 조회 중…';
@@ -662,8 +804,9 @@ async function ask(q) {
   const step = setTimeout(() => { wait.textContent = '설명 작성 중…'; }, 1200);
   try {
     const r = await api('POST', '/api/copilot', { question: q, ...(ctxId ? { agency_id: ctxId } : {}) }, { timeout: 30000 });
-    wait.innerHTML = renderAnswer(r);
+    wait.innerHTML = sid === currentSid() ? renderAnswer(r, demo) : '<p>질문 후 작업공간이 바뀌었습니다. 현재 작업공간에서 다시 질문하세요.</p>';
   } catch (e) {
+    await handleError(e);
     wait.innerHTML = `<p>답변을 불러오지 못했습니다. ${esc(e.reason || e.message)}</p><p class="muted">판정과 업무 처리는 화면에서 그대로 사용할 수 있습니다.</p>`;
   } finally { clearTimeout(step); $('#cp-log').scrollTop = $('#cp-log').scrollHeight; }
 }
@@ -683,9 +826,9 @@ async function startSession(forceNew = false) {
   setConn('wait');
   const slow = setTimeout(() => { $('#view').innerHTML = '<h1>첫 연결에 시간이 걸리고 있습니다</h1><p class="muted">작업 자료를 확인하는 중입니다. 잠시만 기다려 주세요.</p>'; }, 4000);
   try {
-    const out = await api('POST', '/api/session', forceNew || !SID ? {} : { session_id: SID }, { timeout: 60000 });
+    const out = await api('POST', '/api/session', forceNew || !SID ? {} : { session_id: SID }, { timeout: 60000, sid: SID, demo: false });
     applyState(out.state);
-    route();
+    if (isDemo() && DEMO) await refresh(); else route();
   } catch (e) {
     setConn('down');
     $('#view').innerHTML = `<h1>작업 자료를 불러오지 못했습니다</h1><p>${esc(e.reason || e.message)}</p><p><button data-retry="1">다시 연결</button></p>`;
@@ -693,6 +836,8 @@ async function startSession(forceNew = false) {
 }
 say('ai', '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 서버 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.');
 // 이상 징후·할 일·지급 요청 화면으로 갈 때는 서버 상태를 다시 받아 그린다(자료가 바뀌었는데 예전 경고가 남지 않게)
-setInterval(() => { if (STATE && document.visibilityState === 'visible' && location.hash.startsWith('#/issues') && !document.querySelector('button[disabled]')) refresh(); }, 5000);
-addEventListener('hashchange', () => { if (!STATE) return; route(); if (['', 'issues', 'payout'].includes(location.hash.replace(/^#\/?/, '').split('/')[0])) refresh(); });
+setInterval(() => { if (STATE && document.visibilityState === 'visible' && pagePath().split('/')[0] === 'issues' && !busy && !document.querySelector('#view input:focus, #view textarea:focus, #view select:focus')) refresh(); }, 5000);
+addEventListener('hashchange', () => { route(); if (workState) refresh(); });
+saveDemo();
+route();
 startSession();
