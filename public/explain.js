@@ -187,7 +187,7 @@ export function buildFacts(q, S, ctx = {}) {
     fact('요청할 증빙', '주소·계좌 공유 사유 증빙, 승인 당시 근거, 입금 주체 확인 자료', 'assume', { type: 'text' });
     verdict('사유가 확인되어도 관련자 합산과 승인권자 기준은 그대로 적용됩니다. 소명 요청은 사실 확인 절차이며 부정을 판단한 것이 아닙니다.');
     out.sources.push(REBATE_SRC, DEPOSIT_SRC, '결정 Q2: 정황별 필수 증빙(W07_DECISIONS.md)');
-    out.links.push({ href: '#/payout', label: '증빙 접수 관리' });
+    out.links.push({ href: '#/issues', label: '확인 필요' });
   } else if (intent === 'demo') {
     // 시연 전용(세션별) 입금 예정 중복 의심과 타 부서 확인 요청. 원자료 회수 입금·실제 지급과 무관하다.
     const dm = S.demo || { schedules: [], duplicates: [], requests: [] };
