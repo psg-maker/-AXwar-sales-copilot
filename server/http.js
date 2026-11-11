@@ -1,7 +1,8 @@
 // JSON/텍스트 응답 헬퍼와 요청 본문 읽기(크기 제한 포함).
 export function send(res, status, body, headers = {}) {
   const json = typeof body !== 'string';
-  res.writeHead(status, { 'content-type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', ...headers });
+  // no-store: 410·404 등은 브라우저가 임의로 캐시할 수 있고, 같은 URL을 세션 머리글만 바꿔 부르므로 캐시되면 다른 작업공간 응답이 섞인다
+  res.writeHead(status, { 'content-type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...headers });
   res.end(json ? JSON.stringify(body) : body);
 }
 
