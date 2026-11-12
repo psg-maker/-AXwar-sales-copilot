@@ -27,6 +27,8 @@ const agency = (id) => AG.find((a) => a.agency_id === id);
 const SID_KEY = 'w07.session';
 const DEMO_KEY = 'w07.demo';
 let SID = null, DEMO = null, workState = null, demoState = null, cpContext = null, routeNotice = '';
+const cpMemory = new Map(); // 작업공간(세션)별 직전 코파일럿 대상: 시연·업무가 섞이지 않게 세션 ID로 나눈다
+const askSeq = new Map();
 try { const saved = JSON.parse(sessionStorage.getItem(DEMO_KEY)); if (saved?.sid && ['A', 'B'].includes(saved.scenario)) DEMO = saved; } catch {}
 const isDemo = () => /^#\/demo(?:\/|$)/.test(location.hash);
 const currentSid = () => isDemo() ? DEMO?.sid : SID;
@@ -865,7 +867,12 @@ async function ask(q) {
   $('#cp-log').append(wait);
   const step = setTimeout(() => { wait.textContent = '설명 작성 중…'; }, 1200);
   try {
-    const r = await api('POST', '/api/copilot', { question: q, ...(ctxId ? { agency_id: ctxId } : {}) }, { timeout: 30000 });
+    // 후속 질문('그 3곳', '걔네')을 위해 직전 답의 대상을 작업공간별로 보낸다(서버가 다시 검증)
+    const prevCtx = cpMemory.get(sid), mine = (askSeq.get(sid) || 0) + 1;
+    askSeq.set(sid, mine);
+    const r = await api('POST', '/api/copilot', { question: q, ...(ctxId ? { agency_id: ctxId } : {}), ...(prevCtx ? { context: prevCtx } : {}) }, { timeout: 30000 });
+    // 늦게 온 이전 답이 최신 맥락을 덮지 않게(작업공간별 순서). 서버가 대상을 비우면 기억도 비운다.
+    if (mine === askSeq.get(sid) && r.resolved) { if (r.resolved.targets?.length) cpMemory.set(sid, { targets: r.resolved.targets }); else cpMemory.delete(sid); }
     wait.innerHTML = sid === currentSid() ? renderAnswer(r, demo) : '<p>질문 후 작업공간이 바뀌었습니다. 현재 작업공간에서 다시 질문하세요.</p>';
   } catch (e) {
     await handleError(e);

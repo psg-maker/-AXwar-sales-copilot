@@ -23,15 +23,41 @@ export const fmt = {
 // 승인·반려·지급 같은 '쓰기' 요청은 실행하지 않고 안내만 한다(합의 T9).
 const WRITE = /(승인|반려|지급|인계|상신|처리|확정|취소)\s*(해|해줘|해 줘|하라|해라|시켜|부탁)/;
 
+// 묻는 말(몇 건·누가·해도 되는 건 등)은 처리 요청이 아니다. 명령형(해 줘·해라·시켜·부탁)이 있으면 처리 요청.
+const ASKING = /어떻게|해야|하면|할까|누가|누구|어디|왜|몇|뭐|무엇|언제|가능|되나|되는|해도/;
+// 문장 끝의 '…지급해', '…승인해.'도 명령(물음표로 끝나면 질문)
+const IMPERATIVE = /해\s*줘|해\s*주세요|해\s*주라|해라|하라|시켜|부탁|(승인|반려|지급|인계|상신|처리|확정|취소)\s*해\s*[.!]*\s*$/;
+// 금액 조건: '200만원 넘는', '3백만 원 이상', '150만원 이하'
+const AMOUNT_COND = /(?<![\d.,])(\d[\d,]*)\s*(만\s*원|만원|원|만)\s*(?:을|를|이|가|은|는)?\s*(넘|초과|이상|이하|이내|미만|아래|밑|보다\s*(?:많|크|큰|적|작))/;
+// 지원하는 조건은 정수 금액 하나. 소수(200.5만원)·조건 여러 개는 다른 뜻으로 읽지 않고 되묻는다.
+export function amountIssue(q) {
+  if (/\d+\.\d+\s*(만|원)/.test(q) && /넘|초과|이상|이하|이내|미만|아래|밑|보다/.test(q)) return '소수 금액';
+  if ((q.match(new RegExp(AMOUNT_COND.source, 'g')) || []).length > 1) return '조건 여러 개';
+  return null;
+}
+export function amountCond(q) {
+  const m = q.match(AMOUNT_COND);
+  if (!m || amountIssue(q)) return null;
+  const n = Number(m[1].replace(/,/g, '')) * (/만/.test(m[2]) ? 10_000 : 1);
+  const w = m[3];
+  const op = /넘|초과|많|크|큰/.test(w) ? 'gt' : /이상/.test(w) ? 'ge' : /이하|이내/.test(w) ? 'le' : 'lt';
+  const label = { gt: '초과', ge: '이상', le: '이하', lt: '미만' }[op];
+  return { n, op, label: `${fmt.krw(n)} ${label}`, test: (x) => ({ gt: x > n, ge: x >= n, le: x <= n, lt: x < n }[op]) };
+}
+
 export function classify(q) {
-  if (WRITE.test(q) && !(/어떻게|해야|하면|할까/.test(q) && !/해\s*줘|해라|하라|시켜|부탁/.test(q))) return 'write'; // '어떻게 처리해야 해?'는 질문, '…해야 해? 처리해 줘'는 처리 요청
+  if (WRITE.test(q) && (IMPERATIVE.test(q) || !ASKING.test(q))) return 'write'; // '어떻게 처리해야 해?'·'처리해도 되는 건 몇 건'은 질문, '…해야 해? 처리해 줘'는 처리 요청
   if (/소명.*(요청서|작성|초안)|요청서/.test(q)) return 'draft';
   if (/시연|새로\s*(발생|생긴)|중복\s*의심|입금\s*예정|DR-\d+/.test(q) || (/남은\s*확인\s*요청|어떤\s*부서|부서의?\s*확인|증빙이?\s*부족하면/.test(q) && !/지급\s*대상|승인권한|소명|임원|관련/.test(q))) return 'demo'; // 시연 문맥에만
+  if (AMOUNT_COND.test(q)) return 'filter';
   if (/소명|정리|부족|증빙/.test(q)) return 'explain_needed';
   if (/왜|이유|임원/.test(q)) return 'why';
   if (/관련|대표|그룹/.test(q)) return 'related';
   if (/승인권한|문제|이상|불일치/.test(q)) return 'mismatch';
-  if (/지급|대상|이번 ?달/.test(q)) return 'pending';
+  if (/비교|추이|월별|증감|대비|달마다|매월/.test(q)) return 'history';
+  // 'G-011 5월 합계', '지난달 실적 얼마' → 월별 산정 실적(이번 달 지급 대상 질문은 제외)
+  if (/(\d{1,2}\s*월|지난\s*달|전월).*(합계|얼마|금액|실적)/.test(q) && !/지급\s*(대상|대기)|이번\s*달/.test(q)) return 'history';
+  if (/지급|대상|이번 ?달|전결|팀\s*\S{0,6}\s*(처리|승인)|몇\s*건/.test(q)) return 'pending';
   return 'unknown';
 }
 
@@ -42,10 +68,13 @@ export function buildFacts(q, S, ctx = {}) {
   let intent = ctx.intent || classify(q); // ctx.intent: 서버 문장 목록을 만들 때 주제를 지정
   const groupOf = new Map();
   for (const g of S.groups) for (const id of g.members) groupOf.set(id, g);
-  const id = (q.replace(EXCLUDE, ' ').match(/D-\d{3}|T-\d{3}/i)?.[0] || ctx.agency_id || '').toUpperCase(); // 'D-011은 제외하고 D-024…'는 D-024
+  const gid = q.replace(EXCLUDE, ' ').match(/G-\d{3}/i)?.[0]?.toUpperCase();
+  const id = (q.replace(EXCLUDE, ' ').match(/D-\d{3}|T-\d{3}/i)?.[0] || ctx.agency_id || S.groups.find((g) => g.group_id === gid)?.members[0] || '').toUpperCase(); // 'D-011은 제외하고 D-024…'는 D-024, 그룹 번호만 있으면 구성 거래처로
   const agency = S.agencies.find((a) => a.agency_id === id);
   const person = S.agencies.find((a) => q.includes(a.representative_name));
   if (intent === 'unknown' && person) intent = 'related';
+  // 대상만 말한 질문('성일상사24', '그 3곳 합치면 얼마')은 그 거래처 요약(관련자·월 합계·판정), 달을 말했으면('그럼 5월은?') 월별 실적
+  if (intent === 'unknown' && agency) intent = /\d{1,2}\s*월|지난\s*달|전월/.test(q) ? 'history' : 'why';
   const month = S.this_month;
   const out = { intent, target: '전체', as_of: S.as_of, this_month: month, facts: [], sources: [], links: [] };
   let fn = 0, vn = 0;
@@ -105,6 +134,27 @@ export function buildFacts(q, S, ctx = {}) {
     }
     if (pend - execCount > 0) verdict(`${fmt.ym(month)} 지급 대기 ${pend}건 중 임원 승인 대상을 뺀 나머지 ${pend - execCount}건은 거래처·그룹별 월 합계가 기준 ${fmt.krw(LIMIT)} 이하여서 영업지원팀이 자체 승인할 수 있습니다.`, all);
     out.sources.push(REBATE_SRC, POLICY, `A05·data_dictionary.md: 가상기업 기준일 ${S.as_of}`, `가정: 기준일 ${S.as_of}에 미지급인 ${month}분을 이번 달 지급 대상으로 봄`);
+    out.links.push({ href: '#/payout', label: '지급 요청 화면' });
+  } else if (intent === 'filter') {
+    // 금액 조건 조회: rules.js가 낸 월별 판정 단위(CHECKS)를 조건으로 거르기만 한다(새 계산·판정 없음)
+    const cond = amountCond(q);
+    if (!cond) { out.intent = 'unknown'; return out; }
+    const sc = ctx.scope || parseScope(q, S, ctx);
+    const months = sc.months.length ? sc.months : [month];
+    const hits = S.checks.filter((c) => months.includes(c.period_ym) && cond.test(c.total_krw) && (!sc.scope.length || sc.scope.includes(c.unit_id)));
+    const per = months.length === 1 ? months[0] : null;
+    out.target = `${months.map(fmt.ym).join('·')} 월 합계 ${cond.label}`;
+    fact('조회 조건', `거래처·관련 그룹별 ${months.map(fmt.ym).join('·')} 월 합계(반려 제외) ${cond.label}`, 'derived', { type: 'text', scope: 'all', ...(per ? { period: per } : {}) });
+    const units = [...new Set(hits.map((c) => c.unit_id))]; // 여러 달이면 같은 그룹을 한 곳으로 센다
+    out.hit_members = [...new Set(hits.flatMap((c) => c.members))]; // 후속 질문('그곳은 왜?')이 이어받을 실제 조회 결과
+    fact('조건에 맞는 거래처·그룹 수', `${units.length}곳`, 'derived', { type: 'count', num: units.length, scope: 'all', ...(per ? { period: per } : {}) });
+    for (const c of hits.slice(0, 10)) {
+      if (c.members.length > 1) fact(`${c.unit_id} 구성`, c.members.join('·'), 'derived', { type: 'id', subject: [c.unit_id, ...c.members] });
+      amount(`${c.unit_id} ${c.period_ym} 월 합계`, c.total_krw, [c.unit_id, ...c.members], c.period_ym);
+      unitVerdict(c);
+    }
+    if (hits.length > 10) fact('표시 생략', `${hits.length - 10}건(월별 합계)은 지급 요청 화면에서 확인`, 'derived', { type: 'text', scope: 'all' });
+    out.sources.push(REBATE_SRC, POLICY);
     out.links.push({ href: '#/payout', label: '지급 요청 화면' });
   } else if (intent === 'related') {
     const name = person?.representative_name;
@@ -292,12 +342,18 @@ export function ruleText(f) {
     case 'write': return '승인·반려·지급 같은 처리는 코파일럿이 실행하지 않습니다. 지급 요청 화면에서 담당자가 직접 처리해 주세요.';
     case 'draft': return f.links.length ? `${f.target} 소명 요청서 초안을 열어 내용을 확인한 뒤 저장하세요. 사실 확인 절차이며 부정을 판단한 것이 아닙니다.` : '어느 거래처의 요청서를 만들까요? 예: "D-024 소명 요청서 작성해 줘"';
     case 'pending': return [`지급 대기는 ${v('지급 대기 건수')}, 합계 ${v('지급 대기 합계')}입니다.`, ...verdicts].join('\n\n');
-    case 'related': return [`관련자 그룹은 ${v('관련자 그룹 수')}입니다.`, ...verdicts].join('\n\n');
+    case 'related': {
+      const own = v('대표자 등록 거래처'), groups = f.facts.filter((x) => / 구성$/.test(x.label)).map((x) => `${x.label.replace(/ 구성$/, '')}: ${x.value}`);
+      return [own ? `${f.target}의 등록 거래처는 ${own}(${v('대표자 등록 거래처 수')})입니다.` : `관련자 그룹은 ${v('관련자 그룹 수')}입니다.`, own && groups.length ? `관련자 그룹 ${groups.join(', ')}` : '', ...verdicts].filter(Boolean).join('\n\n');
+    }
+    case 'filter': return [`${f.target}인 거래처·그룹은 ${v('조건에 맞는 거래처·그룹 수')}입니다.`, ...verdicts].join('\n\n');
     case 'mismatch': return [`승인권한 불일치 의심은 ${v('승인권한 불일치 의심')}입니다.`, ...verdicts].join('\n\n');
     case 'why': return [v('관련자 그룹')?.startsWith('없음') ? '관련자 그룹이 없어 단독으로 판단합니다.' : `${f.target}는 관련자 그룹 ${v('관련자 그룹')}에 속합니다.`, ...verdicts].join('\n\n');
     case 'demo': return [f.facts.some((x) => / 입금 예정 중복 의심/.test(x.label)) ? `시연 데이터에서 입금 예정 중복 의심은 ${v('현재 시연 중복 의심')}입니다. 확인할 부서는 ${(f.facts.find((x) => / 확인할 부서$/.test(x.label))?.value || '').split(' — ')[0]}이고, 열린 확인 요청은 ${v('열린 타 부서 확인 요청')}입니다.` : '현재 시연 데이터에서 탐지된 입금 예정 중복 의심이 없습니다.', ...verdicts].join('\n\n');
     case 'explain_needed': return ['소명이 필요한 부분은 사실 표의 승인 기록 불일치와 입금 계좌 정황입니다. 공유 사유를 확인할 증빙을 요청하세요.', ...verdicts].join('\n\n');
-    default: return '아직 이해하지 못한 질문입니다. 아래 추천 질문을 눌러 보세요.';
+    // 전용 문구가 없는 주제(월별 실적 등)는 서버 사실 문장을 그대로 나열한다(숫자는 사실 표의 값)
+    default: if (f.facts.length) return f.facts.filter((x) => x.kind !== 'verdict').slice(0, 8).map((x) => factSentence(x)).concat(verdicts).join('\n\n');
+      return '질문을 정확히 이해하지 못했습니다. 거래처는 상호(숫자까지)나 ‘D-’로 시작하는 거래처 번호로, 기간은 ‘6월’·‘지난달’처럼 알려 주세요.\n\n예: “이번 달 지급할 거 뭐 있어?”, “200만 원 넘는 거래처 있어?”, “지난달이랑 비교해 줘”';
   }
 }
 
@@ -305,12 +361,13 @@ export function ruleText(f) {
 // AI는 자유 문장을 쓰지 않는다. 서버가 사실마다 완성 문장(S#)과 다음 행동(A#)을 만들고,
 // AI는 질문에 맞는 문장 번호·순서·행동만 고른다. 서버가 대상·기간·판정 포함을 검사한 뒤 조립한다.
 const ID_ANY = /\b(?:AR-D|PR|DP|RB|CH|CS|TR|TD|D|T|G)-\d+(?:-\d+)*\b/g;
-const TOPICS = { demo: '시연 이상 징후·확인 요청', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교' };
+const TOPICS = { demo: '시연 이상 징후·확인 요청', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교', filter: '금액 조건 조회' };
 export const NOTICES = {
   N1: '질문하신 내용 중 일부(예: 지난달 비교, 미래 예측)는 제공된 자료에 없어 답하지 않았습니다.',
   N2: '이 내용은 확인이 필요한 정황이며, 부정으로 확정된 것은 아닙니다.',
   N3: '승인·반려·지급은 코파일럿이 실행하지 않으며, 담당자가 해당 화면에서 직접 처리합니다.',
   N5: '실제 지급 완료 여부와 금액은 지급 확정 자료가 없어 확인할 수 없습니다(확인 불가). 실제 지급 완료 금액은 지급 확정 자료가 없어 표시하지 않으며, 장려금 원장의 승인·반려·미지급 상태만 보여 드립니다. 승인은 지급 완료를 뜻하지 않습니다.',
+  N6: '질문의 대상이나 기간을 조금 더 알려 주세요. 거래처는 상호(숫자까지)나 ‘D-’로 시작하는 거래처 번호로, 기간은 ‘6월’·‘지난달’처럼 물어보시면 정확히 답할 수 있습니다.',
 };
 // N4(기간 해석 안내)는 기준일에 따라 buildCatalog에서 만든다.
 const MAX_SENTENCES = 12, MAX_ACTIONS = 2;
@@ -373,6 +430,8 @@ export function parseScope(q, S, ctx = {}) {
   let resolved = false;
   for (const m of qKept.matchAll(PREV_MONTH)) { months.add(back(/지지난/.test(m[0]) ? 2 : 1)); resolved = true; }
   const prev_month = back(1);
+  // '지난달이랑 비교'처럼 상대 달 하나만 말한 비교는 이번 달과 비교(생성·검증이 같은 기간을 쓰도록 공통 범위에서 정한다)
+  if (resolved && months.size === 1 && /비교|대비|증감|차이/.test(q) && !/기준|승인|임원|왜/.test(q) && S.this_month) months.add(S.this_month);
   // '지난달 말고'처럼 뺀 기간은 묻지 않은 것. 연도까지 적은 월이 있으면 '최근' 같은 말이 있어도 그 월로 확정.
   const relWord = RELATIVE.test(q.replace(new RegExp(`(${RELATIVE.source})\\s*(?:은|는|을|를)?\\s*(?:말고|빼고|제외|아니라)`, 'g'), ' '));
   const relative = wrongYear || (relWord && !fullYear);
@@ -386,7 +445,7 @@ export function parseScope(q, S, ctx = {}) {
     basis: /건수\s*기준/.test(q) ? 'count' : /금액\s*기준/.test(q) ? 'amount' : null,
     each_month: /각각|월별|각\s*달|달마다/.test(q),
     asks_deposit: /회수|입금/.test(q) && !/장려금/.test(q),
-    basis_given: /건수|금액\s*기준|금액으로/.test(q), asks: ASK.filter(([q2]) => q2.test(q)).map(([, f, t]) => ({ re: f, types: t })), asks_verdict: ASK_VERDICT.test(q), asks_solo: /단독|한\s*곳|혼자|따로/.test(q),
+    basis_given: /건수|금액\s*기준|금액으로/.test(q), asks: ASK.filter(([q2]) => q2.test(q.replace(AMOUNT_COND, ' '))).map(([, f, t]) => ({ re: f, types: t })), filter: amountCond(q), asks_verdict: ASK_VERDICT.test(q), asks_solo: /단독|한\s*곳|혼자|따로/.test(q),
     asks_whole: !named.length && !persons.length && /지급\s*(대상|대기)|전체|모든|이번\s*달/.test(q) && !/그룹/.test(q) };
 }
 
@@ -513,7 +572,15 @@ export function composePlan(raw, cat) {
   const factSel = sel.filter((s) => s.kind === 'fact');
   const n1 = sel.some((s) => s.id === 'N1');
   // 자료 없음 안내(N1)만으로 답하는 것은 서버도 기간을 확정할 수 없을 때만
-  if (!factSel.length && !(n1 && (cat.relative || missingDocs.length))) reasons.push('사실 문장이 하나도 없음');
+  // 되묻기(N6)는 사실 없이 답할 수 있는 유일한 경우: 숫자·판정이 없으므로 사실 검증 대상이 아니다
+  const n6 = sel.some((s) => s.id === 'N6');
+  const dataSel = sel.filter((s) => s.kind === 'fact' || s.kind === 'verdict'); // 판정 문장도 숫자·승인자를 말하므로 같은 검사 대상
+  if (n6 && dataSel.length) reasons.push('되묻기(N6)와 사실·판정 문장을 함께 고름');
+  // 되묻기는 서버도 주제·대상을 정하지 못한 질문에서만(답할 수 있는 질문을 되묻기로 피하지 않게)
+  if (n6 && (cat.asked_topic || cat.named.length || cat.persons?.length)) reasons.push('주제나 대상이 정해진 질문인데 되묻기(N6)를 고름');
+  // 금액 조건 질문은 조건으로 거른 사실(filter 주제)만 답으로 쓴다(조건 밖 금액 문장 차단)
+  if (cat.filter && dataSel.some((s) => s.topic !== 'filter')) reasons.push(`금액 조건(${cat.filter.label}) 질문에 조건 조회 밖의 사실·판정을 고름`);
+  if (!factSel.length && !n6 && !(n1 && (cat.relative || missingDocs.length))) reasons.push('사실 문장이 하나도 없음');
   if (cat.relative && !n1) reasons.push('서버가 확정할 수 없는 기간을 물었는데 자료 없음 안내(N1)를 고르지 않음');
   // 질문 주제(키워드로 알 수 있을 때)의 사실이 하나는 있어야 한다(다른 주제 값으로 답하는 것 차단)
   // 질문이 물은 값(합계·건수·비율 등)의 사실이 없으면, 자료 없음 안내(N1)라도 있어야 한다

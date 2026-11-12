@@ -5,7 +5,8 @@ import { query, tx } from './db.js';
 import * as W from './workflow.js';
 import * as Demo from './demo.js';
 import { SCENARIO_IDS } from './scenarios.js';
-import { buildFacts, ruleText, buildCatalog, composePlan, scopeProblem } from '../public/explain.js';
+import { buildFacts, ruleText, buildCatalog, composePlan, scopeProblem, parseScope } from '../public/explain.js';
+import { understand, withNames } from '../public/understand.js';
 import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,14 +167,29 @@ export async function handleApi(req, res, pathname) {
     // 코파일럿: 서버 확정 판정에서 사실을 뽑고, LLM은 설명 문장만 만든다. 실패·한도 초과·키 없음 → 규칙 기반 문장.
     if (m === 'POST' && pathname === '/api/copilot') {
       const body = await readJson(req);
-      allowOnly(body, ['question', 'agency_id']);
+      allowOnly(body, ['question', 'agency_id', 'context']);
+      // 직전 답에서 서버가 돌려준 대상(클라이언트 보관). 형식만 여기서 거르고 존재 여부는 understand()가 현재 자료로 다시 확인한다.
+      const prevTargets = Array.isArray(body.context?.targets) ? body.context.targets.filter((t) => typeof t === 'string' && /^[DTG]-\d{3}$/.test(t)).slice(0, 10) : [];
       const question = str(body.question, 'question', 500).trim();
       if (!question) throw new HttpError(400, 'BAD_INPUT', '질문을 입력하세요.');
       const ctxId = body.agency_id ? str(body.agency_id, 'agency_id', 20) : undefined;
-      const { facts, cat, problem, useLlm } = await tx(async (c) => {
+      const { facts, cat, problem, useLlm, u, s, resolved } = await tx(async (c) => {
         await W.lockSession(c, sid);
         const s = W.publicState(await W.compute(c, sid), sid);
-        const f = buildFacts(question, s, { agency_id: ctxId });
+        // 1단계(결정론): 거래처명·코드 변형·후속 지시어·업무 밖 질문을 서버 자료에 연결. 인사·소개·되묻기는 여기서 답한다(LLM 미호출).
+        const u = understand(question, s, { targets: prevTargets }, ctxId);
+        if (u.reply) return { u, s, resolved: { targets: prevTargets } };
+        const q2 = u.q;
+        // 다음 질문이 이어받을 대상: 질문에서 확정된 거래처(그룹·대표자는 구성 거래처로 풀어서)
+        const sc = parseScope(q2, s, { agency_id: ctxId });
+        const ids = new Set();
+        for (const i of sc.named) for (const m of i.startsWith('G-') ? s.groups.find((g) => g.group_id === i)?.members || [] : [i]) ids.add(m);
+        if (!ids.size) for (const a of s.agencies.filter((x) => sc.persons.includes(x.representative_name))) for (const m of s.groups.find((g) => g.members.includes(a.agency_id))?.members || [a.agency_id]) ids.add(m);
+        const resolved = { targets: ids.size ? [...ids].slice(0, 10) : prevTargets };
+        const f = buildFacts(q2, s, { agency_id: ctxId });
+        const problem = scopeProblem(q2, s, { agency_id: ctxId }, f.intent);
+        // 답한 조회 결과만 다음 질문이 이어받는다(0곳이면 비움). 기간 미확정 등으로 답을 보류했으면 기억을 바꾸지 않는다.
+        if (f.intent === 'filter' && !problem) resolved.targets = (f.hit_members || []).slice(0, 10);
         // 처리 요청(write)·요청서(draft)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
         let ok = llmConfigured() && !['write', 'draft'].includes(f.intent);
         if (ok) {
@@ -186,8 +202,12 @@ export async function handleApi(req, res, pathname) {
             WHERE llm_usage.count < $1 RETURNING count`, [LLM_LIMITS.totalPerDay])).rowCount > 0;
           f.limited = !ok;
         }
-        return { facts: f, cat: ok ? buildCatalog(question, s, { agency_id: ctxId }) : null, problem: scopeProblem(question, s, { agency_id: ctxId }, f.intent), useLlm: ok };
+        return { facts: f, cat: ok ? buildCatalog(q2, s, { agency_id: ctxId }) : null, problem, useLlm: ok, u, s, resolved };
       });
+      if (u.reply) {
+        await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer, input_tokens, output_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [sid, question, 'rules', null, null, null, u.reply.text, null, null]).catch(() => {});
+        return send(res, 200, { ok: true, intent: u.reply.intent, target: u.reply.target, facts: [], sources: [], links: u.reply.links, answer: u.reply.text, source: 'rules', validation: null, fallback_reason: null, number_warning: null, unknown_numbers: [], usage: null, model: null, error_kind: null, resolved });
+      }
       let answer = ruleText(facts), source = 'rules', error = null, latency = null, usage = null, model = null, raw = null;
       let validation = null, shown = facts; // shown: 화면에 보낼 의도·대상·사실·링크
       // 대상·기간을 확정할 수 없는 질문이면 규칙 답변도 금액·판정 없이 안내만 한다
@@ -204,9 +224,11 @@ export async function handleApi(req, res, pathname) {
       await query('INSERT INTO ai_logs (session_id, question, source, model, latency_ms, error, answer, input_tokens, output_tokens) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
         [sid, question, source, model, latency, error, raw ?? answer, usage?.input_tokens ?? null, usage?.output_tokens ?? null]).catch(() => {});
       const warn = [];
+      // 표시 단계(검증 뒤): 코드 첫 등장에 상호를 붙이고, 이어받은 대상이면 무엇을 기준으로 답했는지 밝힌다. 숫자·판정은 바꾸지 않는다.
+      answer = `${u.note ? `${u.note}\n\n` : ''}${withNames(answer, s)}`;
       return send(res, 200, {
         ok: true, intent: shown.intent, target: shown.target, facts: shown.facts, sources: shown.sources, links: shown.links,
-        answer, source, validation: validation && { ok: validation.ok, reasons: validation.reasons, added_verdicts: validation.added_verdicts || [], dropped: validation.dropped || [] },
+        answer, source, resolved, validation: validation && { ok: validation.ok, reasons: validation.reasons, added_verdicts: validation.added_verdicts || [], dropped: validation.dropped || [] },
         fallback_reason: source === 'rules' && useLlm ? (validation && !validation.ok ? 'AI 설명이 서버 사실 검증을 통과하지 못해 규칙 기반 답변을 표시합니다.' : 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.') : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
         number_warning: warn.length ? `서버 사실과 확인되지 않는 값이 있습니다: ${warn.map((w) => `${w.type} ${w.text}`).join(', ')}` : null,
         unknown_numbers: warn, usage, model, error_kind: error ? (error === 'timeout' ? 'timeout' : 'llm_error') : null,

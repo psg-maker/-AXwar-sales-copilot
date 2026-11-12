@@ -191,6 +191,20 @@ try {
     const used = async (id) => (await db.query('SELECT llm_count FROM sessions WHERE session_id = $1', [id])).rows[0].llm_count;
     const ws = (await call('POST', '/api/session', { body: {} })).json.state.session_id;
     const demo = (await call('POST', '/api/demo-session', { sid: ws, body: { scenario: 'A' } })).json.demo_session_id;
+    // 질문 이해층: 인사는 LLM을 부르지 않고(횟수 그대로), 후속 맥락은 서버가 검증해 이어받으며, 잘못된 맥락 형식은 무시
+    const g0 = await used(ws);
+    const hi = await call('POST', '/api/copilot', { sid: ws, body: { question: '안녕' } });
+    assert.equal(hi.json.intent, 'greet');
+    assert.equal(await used(ws), g0, '인사는 AI 횟수를 쓰지 않는다');
+    const fu = await call('POST', '/api/copilot', { sid: ws, body: { question: '그 3곳 합치면 얼마야?', context: { targets: ['D-011', 'D-024', 'D-037'] } } });
+    assert.match(fu.json.answer, /앞서 말씀하신 금강상사11·성일상사24·대륙상사37/);
+    assert.match(fu.json.answer, /3,888,097원/);
+    assert.deepEqual([...fu.json.resolved.targets].sort(), ['D-011', 'D-024', 'D-037']);
+    const odd = await call('POST', '/api/copilot', { sid: ws, body: { question: '그 거래처 왜 임원 승인이야?', context: { targets: 'D-011' } } });
+    assert.equal(odd.status, 200);
+    assert.equal(odd.json.intent, 'clarify', '형식이 틀린 맥락은 이어받지 않고 되묻는다');
+    const nm = await call('POST', '/api/copilot', { sid: ws, body: { question: '성일상사24 왜 임원 승인이야?' } });
+    assert.match(nm.json.answer, /성일상사24\(D-024\)/);
     await db.query('UPDATE sessions SET llm_count = 5, llm_day = current_date WHERE session_id = $1', [ws]);
     const t0 = await total();
     await call('POST', '/api/copilot', { sid: demo, body: { question: '이번 달 지급 대상 보여줘' } });
