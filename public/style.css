@@ -251,7 +251,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   font: inherit; line-height: inherit; vertical-align: baseline; white-space: nowrap; max-width: none; overflow-wrap: normal; cursor: help;
   text-decoration: underline dotted; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px;
 }
-.term-tip:hover, .term-tip[aria-expanded="true"] { text-decoration-color: var(--ink); }
+.term-tip:hover, .term-tip[data-open] { text-decoration-color: var(--ink); }
+.term-tip { position: relative; }
+.term-tip::after { content: ""; position: absolute; inset: -6px -2px; } /* 터치 영역만 넓힘(글줄·배치는 그대로) */
 .term-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tip-pop {
   position: fixed; z-index: 1000; box-sizing: border-box; width: max-content; max-width: min(520px, calc(100vw - 16px));

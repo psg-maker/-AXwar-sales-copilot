@@ -1,5 +1,6 @@
 import { renderMarkdown } from './markdown.js';
 import { NOTICES } from './explain.js';
+import { GLOSSARY } from './understand.js';
 import { dataQuality, blockingFor } from './quality.js';
 import { relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC, transition, blockedRebateIds, initialStatus, TRANSITIONS, applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, causeHints, CAUSES, postReview, payeeWarnings, POST_HANDOFF } from './rules.js';
 
@@ -7,12 +8,8 @@ import { relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC,
 const THIS_MONTH = '2026-06';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// 용어 설명: 지정한 두 용어만. 한 줄, 신입이 바로 이해할 말로.
-const TERMS = {
-  판매장려금: '대리점의 판매 실적에 따라 회사가 지급하는 돈입니다.',
-  상신: '팀 권한을 넘는 건을 영업임원에게 올려 승인을 요청하는 일입니다.',
-};
-const term = (w) => `<button type="button" class="term-tip" data-term="${w}" aria-expanded="false">${w}</button>`; // 점선 밑줄 글자 자체가 설명을 연다
+// 용어 설명: 화면에는 지정한 두 용어(판매장려금·상신)만. 문장은 코파일럿 용어 답과 같은 GLOSSARY(understand.js).
+const term = (w) => `<button type="button" class="term-tip" data-term="${w}">${w}</button>`; // 점선 밑줄 글자 자체가 설명을 연다
 const krw = (n) => (n == null ? '없음' : n.toLocaleString('ko-KR') + '원');
 const tag = (kind) => `<span class="tag ${kind}">${{ src: '원본', derived: '도출', assume: '가정', mock: '모의' }[kind]}</span>`;
 // 화면에는 거래처명을 먼저 보여 주고 링크를 건다. 코드는 상세·근거 영역에 남긴다.
@@ -925,9 +922,9 @@ let tipFor = null, lastPointer = 'mouse', tipWasOpen = false;
 function showTip(btn) {
   if (tipFor && tipFor !== btn) hideTip();
   tipFor = btn;
-  tipPop.textContent = TERMS[btn.dataset.term] || '';
+  tipPop.textContent = GLOSSARY[btn.dataset.term] || '';
   tipPop.hidden = false;
-  btn.setAttribute('aria-expanded', 'true');
+  btn.dataset.open = '1'; // 툴팁은 펼침 버튼이 아니므로 aria-expanded 대신(설명은 aria-describedby로 읽힘)
   btn.setAttribute('aria-describedby', 'tip-pop');
   placeTip();
 }
@@ -944,7 +941,7 @@ function placeTip() {
 }
 function hideTip() {
   if (!tipFor) return;
-  tipFor.setAttribute('aria-expanded', 'false');
+  delete tipFor.dataset.open;
   tipFor.removeAttribute('aria-describedby');
   tipFor = null; tipPop.hidden = true;
 }
@@ -966,7 +963,7 @@ document.addEventListener('click', (e) => {
   if (lastPointer !== 'mouse' && tipWasOpen) { hideTip(); b.blur(); } else showTip(b);
   lastPointer = 'mouse'; tipWasOpen = false;
 }, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipFor) hideTip(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipFor) { hideTip(); e.stopPropagation(); } }); // Esc 한 번은 툴팁만 닫는다(코파일럿 창까지 닫지 않게)
 window.addEventListener('scroll', placeTip, true);
 window.addEventListener('resize', placeTip);
 

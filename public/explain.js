@@ -21,17 +21,22 @@ export const fmt = {
 };
 
 // 승인·반려·지급 같은 '쓰기' 요청은 실행하지 않고 안내만 한다(합의 T9).
-const WRITE = /(승인|반려|지급|인계|상신|처리|확정|취소)\s*(해|해줘|해 줘|하라|해라|시켜|부탁)/;
+const WRITE = /(승인|반려|지급|인계|상신|처리|확정|취소)\s*(?:좀\s*)?(해|해줘|해 줘|하라|해라|시켜|부탁)/;
 
 // 묻는 말(몇 건·누가·해도 되는 건 등)은 처리 요청이 아니다. 명령형(해 줘·해라·시켜·부탁)이 있으면 처리 요청.
 const ASKING = /어떻게|해야|하면|할까|누가|누구|어디|왜|몇|뭐|무엇|언제|가능|되나|되는|해도/;
 // 문장 끝의 '…지급해', '…승인해.'도 명령(물음표로 끝나면 질문)
-const IMPERATIVE = /해\s*줘|해\s*주세요|해\s*주라|해라|하라|시켜|부탁|(승인|반려|지급|인계|상신|처리|확정|취소)\s*해\s*[.!]*\s*$/;
+// 명령은 처리어에 바로 붙은 것만('승인해 줘'·'처리 부탁해'). '설명해 줘'·'확인해 줘'의 '해 줘'는 설명 요청이라 명령으로 보지 않는다.
+const IMPERATIVE = /(승인|반려|지급|인계|상신|처리|확정|취소)\s*(?:을|를)?\s*(?:좀\s*)?(?:해\s*(?:줘|주세요|주라|요)|해라|하라|시켜|부탁)|(승인|반려|지급|인계|상신|처리|확정|취소)\s*해\s*[.!]*\s*$/;
 // 금액 조건: '200만원 넘는', '3백만 원 이상', '150만원 이하'
 const AMOUNT_COND = /(?<![\d.,A-Za-z-])(\d[\d,]*)\s*(만\s*원|만원|원|만)\s*(?:을|를|이|가|은|는)?\s*(넘|초과|이상|이하|이내|미만|아래|밑|보다\s*(?:많|크|큰|적|작))/;
-const PAGE_REF = /(?:^|[^가-힣])(?:이|해당|현재|지금|요)\s*(?:거래처|곳|업체|회사|그룹|대리점)|여기(?!저기)|이곳/;
+const PAGE_REF = /(?:^|[^가-힣])(?:이|해당|현재|지금|요)\s*(?:거래처|곳|업체|회사|그룹|대리점)|(?:^|[^가-힣])(?:이거|이건|얘)|여기(?!저기)|이곳/;
+// 금액이 '왜·이유' 질문의 전제일 뿐이면('200만 원 안 넘는데 왜 임원 승인이야?') 조건 조회가 아니다: 설명 질문을 막거나 조건 조회로 바꾸지 않는다
+const REASON = /왜|이유|어째서/;
+const isFilterQ = (q) => AMOUNT_COND.test(q) && !REASON.test(q);
 // 지원하는 조건은 정수 금액 하나. 소수(200.5만원)·조건 여러 개는 다른 뜻으로 읽지 않고 되묻는다.
 export function amountIssue(q) {
+  if (REASON.test(q)) return null;
   if (/\d+\.\d+\s*(만|원)/.test(q) && /넘|초과|이상|이하|이내|미만|아래|밑|보다/.test(q)) return '소수 금액';
   if ((q.match(new RegExp(AMOUNT_COND.source, 'g')) || []).length > 1) return '조건 여러 개';
   // '넘지 않는'·'안 넘는'·'이하가 아니면'을 긍정 조건으로 읽으면 정반대 집합이 된다 → 되묻는다(금액 비교 바로 앞뒤의 부정만, '곳이 많지 않으면'은 해당 없음)
@@ -39,7 +44,7 @@ export function amountIssue(q) {
   const m = q.match(AMOUNT_COND);
   if (!m) return null;
   const rest = q.slice(m.index + m[0].length);
-  if (/^\s*(?:하|되)?\s*지\s*(?:는|도|조차)?\s*(?:않|말|못)|^[가-힣]{0,2}\s*(?:곳|거래처|업체|데|경우)?\s*(?:이|가)?\s*아(?:닌|니)/.test(rest)) return '‘…지 않는’ 같은 부정 표현';
+  if (/^[가-힣]{0,3}\s*(?:지|진)\s*(?:는|도|조차)?\s*(?:않|말|못)|^[가-힣]{0,2}\s*(?:곳|거래처|업체|데|경우|게|건|거|것)?\s*(?:이|가)?\s*아(?:닌|니)/.test(rest)) return '‘…지 않는’ 같은 부정 표현';
   // 거래처를 빼는 말이 섞이면 어느 단위를 뺄지(그룹 일부만 빼기 등) 확정할 수 없다.
   // 상대 기간만 뺀 것('지난달 말고')은 기간 처리가 맡고, '반려 제외'는 월 합계가 이미 반려를 뺀 값이라 같은 뜻이다.
   const kept = q.replace(/(?:지지난\s*달|지난\s*달|전월|전달|이전\s*달)\s*(?:은|는|을|를)?\s*(?:말고|빼고|제외|아니라)|반려\s*(?:건|된\s*건|분)?\s*(?:은|는|을|를)?\s*(?:빼고|제외)/g, ' ');
@@ -48,7 +53,7 @@ export function amountIssue(q) {
 }
 export function amountCond(q) {
   const m = q.match(AMOUNT_COND);
-  if (!m || amountIssue(q)) return null;
+  if (!m || REASON.test(q) || amountIssue(q)) return null;
   const n = Number(m[1].replace(/,/g, '')) * (/만/.test(m[2]) ? 10_000 : 1);
   const w = m[3];
   const op = /넘|초과|많|크|큰/.test(w) ? 'gt' : /이상/.test(w) ? 'ge' : /이하|이내/.test(w) ? 'le' : 'lt';
@@ -60,7 +65,7 @@ export function classify(q) {
   if (WRITE.test(q) && (IMPERATIVE.test(q) || !ASKING.test(q))) return 'write'; // '어떻게 처리해야 해?'·'처리해도 되는 건 몇 건'은 질문, '…해야 해? 처리해 줘'는 처리 요청
   if (/소명.*(요청서|작성|초안)|요청서/.test(q)) return 'draft';
   if (/시연|새로\s*(발생|생긴)|중복\s*의심|입금\s*예정|DR-\d+/.test(q) || (/남은\s*확인\s*요청|어떤\s*부서|부서의?\s*확인|증빙이?\s*부족하면/.test(q) && !/지급\s*대상|승인권한|소명|임원|관련/.test(q))) return 'demo'; // 시연 문맥에만
-  if (AMOUNT_COND.test(q)) return 'filter';
+  if (isFilterQ(q)) return 'filter';
   if (/소명|정리|부족|증빙/.test(q)) return 'explain_needed';
   if (/왜|이유|임원/.test(q)) return 'why';
   if (/관련|대표|그룹/.test(q)) return 'related';
@@ -155,10 +160,11 @@ export function buildFacts(q, S, ctx = {}) {
     const hits = S.checks.filter((c) => months.includes(c.period_ym) && cond.test(c.total_krw) && (!sc.scope.length || sc.scope.includes(c.unit_id)));
     const per = months.length === 1 ? months[0] : null;
     // 대상을 좁혔으면 답에 그 범위를 밝힌다(전체 건수로 오해하지 않게)
-    const within = sc.scope.length ? `${(sc.named.length ? sc.named : sc.persons).join('·')} 범위에서 ` : '';
+    // 화면 거래처가 있는데 전체로 조회했으면 그렇다고 밝힌다(화면 거래처의 판정으로 오해하지 않게)
+    const within = sc.scope.length ? `${(sc.named.length ? sc.named : sc.persons).join('·')} 범위에서 ` : ctx.agency_id ? '전체 거래처 기준 ' : '';
     out.target = `${within}${months.map(fmt.ym).join('·')} 월 합계 ${cond.label}`;
     // 범위를 좁힌 조회의 집계는 그 대상의 사실이다(전체 집계로 표시하면 LLM 경로 검증이 '특정 거래처 질문에 전체 집계'로 거부)
-    const span = within ? { subject: sc.scope } : { scope: 'all' };
+    const span = sc.scope.length ? { subject: sc.scope } : { scope: 'all' };
     fact('조회 조건', `${within}거래처·관련 그룹별 ${months.map(fmt.ym).join('·')} 월 합계(반려 제외) ${cond.label}`, 'derived', { type: 'text', ...span, ...(per ? { period: per } : {}) });
     const units = [...new Set(hits.map((c) => c.unit_id))]; // 여러 달이면 같은 그룹을 한 곳으로 센다
     out.hit_members = [...new Set(hits.flatMap((c) => c.members))]; // 후속 질문('그곳은 왜?')이 이어받을 실제 조회 결과
@@ -414,7 +420,7 @@ export function parseScope(q, S, ctx = {}) {
   const groupOf = new Map(S.groups.flatMap((g) => g.members.map((m) => [m, g])));
   const excluded = [...q.matchAll(EXCLUDE)].map((m) => m[1].toUpperCase());
   // 화면 거래처는 암묵적 대상이다. 단 금액 조건 조회('150만 원 이하 거래처')는 전체 질문이므로 '이 거래처·여기'라고 할 때만 화면 거래처로 좁힌다.
-  const page = ctx.agency_id && (!AMOUNT_COND.test(q) || PAGE_REF.test(q)) ? [ctx.agency_id.toUpperCase()] : [];
+  const page = ctx.agency_id && (!isFilterQ(q) || PAGE_REF.test(q)) ? [ctx.agency_id.toUpperCase()] : [];
   const named = [...new Set([...(q.toUpperCase().match(/\b[DTG]-\d{3}\b/g) || []), ...page])].filter((i) => !excluded.includes(i));
   const unknown = named.filter((i) => (i.startsWith('G-') ? !S.groups.some((g) => g.group_id === i) : !S.agencies.some((a) => a.agency_id === i) && !S.demo?.schedules?.some((x) => x.agency_id === i))); // 시연 거래처는 시연 표에만 있다
   // 대상 집합: 이름이 나온 거래처와 그 관련자 그룹 전체(그룹 ID면 그 구성원). 대표자 이름이면 그 대표자의 거래처와 그룹.
