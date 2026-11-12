@@ -177,11 +177,13 @@ export async function handleApi(req, res, pathname) {
         // 처리 요청(write)·요청서(draft)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
         let ok = llmConfigured() && !['write', 'draft'].includes(f.intent);
         if (ok) {
-          // 한도: 세션당 하루 20회, 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
+          // 한도: 작업공간당 하루 20회(A/B 시연 하위 세션은 부모 작업공간과 합산), 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
+          // 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다(한 사람이 전체 한도를 소진해 다른 사용자를 막지 않게).
           const ses = (await c.query(`UPDATE sessions SET llm_count = CASE WHEN llm_day = current_date THEN llm_count + 1 ELSE 1 END, llm_day = current_date
-            WHERE session_id = $1 RETURNING llm_count`, [sid])).rows[0].llm_count;
-          const tot = (await c.query(`INSERT INTO llm_usage (day, count) VALUES (current_date, 1) ON CONFLICT (day) DO UPDATE SET count = llm_usage.count + 1 RETURNING count`)).rows[0].count;
-          ok = ses <= LLM_LIMITS.perSessionPerDay && tot <= LLM_LIMITS.totalPerDay;
+            WHERE session_id = COALESCE((SELECT parent_id FROM sessions WHERE session_id = $1), $1) RETURNING llm_count`, [sid])).rows[0]?.llm_count;
+          ok = ses != null && ses <= LLM_LIMITS.perSessionPerDay;
+          if (ok) ok = (await c.query(`INSERT INTO llm_usage (day, count) VALUES (current_date, 1) ON CONFLICT (day) DO UPDATE SET count = llm_usage.count + 1
+            WHERE llm_usage.count < $1 RETURNING count`, [LLM_LIMITS.totalPerDay])).rowCount > 0;
           f.limited = !ok;
         }
         return { facts: f, cat: ok ? buildCatalog(question, s, { agency_id: ctxId }) : null, problem: scopeProblem(question, s, { agency_id: ctxId }, f.intent), useLlm: ok };

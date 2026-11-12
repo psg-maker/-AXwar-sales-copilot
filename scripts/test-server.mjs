@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { relatedGroups, monthlyChecks } from '../public/rules.js';
+import pg from 'pg';
 
 // 가짜 LLM(로컬): 질문에 '실패'가 있으면 500, 아니면 사실 표에 없는 숫자를 섞은 문장을 돌려준다. 외부 유료 호출 없음.
 const fake = createServer((req, res) => {
@@ -180,6 +181,36 @@ try {
   assert.match(write.json.answer, /실행하지 않습니다/);
   const extra = await call('POST', '/api/copilot', { sid, body: { question: '지급 대상', required: '영업지원팀' } });
   assert.equal(extra.status, 400);
+
+  // 7-2. AI 한도: 시연 하위 세션은 부모 작업공간 횟수와 합산, 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다
+  const db = new pg.Client({ connectionString: DB }); // 로컬 DB만(파일 위쪽 호스트 검사)
+  await db.connect();
+  const before = (await db.query('SELECT count FROM llm_usage WHERE day = current_date')).rows[0]?.count;
+  try {
+    const total = async () => (await db.query('SELECT count FROM llm_usage WHERE day = current_date')).rows[0]?.count ?? 0;
+    const used = async (id) => (await db.query('SELECT llm_count FROM sessions WHERE session_id = $1', [id])).rows[0].llm_count;
+    const ws = (await call('POST', '/api/session', { body: {} })).json.state.session_id;
+    const demo = (await call('POST', '/api/demo-session', { sid: ws, body: { scenario: 'A' } })).json.demo_session_id;
+    await db.query('UPDATE sessions SET llm_count = 5, llm_day = current_date WHERE session_id = $1', [ws]);
+    const t0 = await total();
+    await call('POST', '/api/copilot', { sid: demo, body: { question: '이번 달 지급 대상 보여줘' } });
+    assert.equal(await used(ws), 6, '시연 질문은 부모 작업공간 횟수로 센다');
+    assert.equal(await total(), t0 + 1);
+    await db.query('UPDATE sessions SET llm_count = 20 WHERE session_id = $1', [ws]);
+    const lim = await call('POST', '/api/copilot', { sid: demo, body: { question: '이번 달 지급 대상 보여줘' } });
+    assert.equal(lim.json.source, 'rules');
+    assert.match(lim.json.fallback_reason, /한도/);
+    assert.equal(await total(), t0 + 1, '작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다');
+    const fresh = (await call('POST', '/api/session', { body: {} })).json.state.session_id;
+    await db.query('INSERT INTO llm_usage (day, count) VALUES (current_date, 300) ON CONFLICT (day) DO UPDATE SET count = 300');
+    const full = await call('POST', '/api/copilot', { sid: fresh, body: { question: '이번 달 지급 대상 보여줘' } });
+    assert.match(full.json.fallback_reason, /한도/);
+    assert.equal(await total(), 300, '전체 한도에서 더 늘지 않는다');
+  } finally {
+    // 실패해도 시험 전 전체 횟수로 되돌린다(뒤 시험이 한도에 막히지 않게)
+    if (before == null) await db.query('DELETE FROM llm_usage WHERE day = current_date'); else await db.query('UPDATE llm_usage SET count = $1 WHERE day = current_date', [before]);
+    await db.end();
+  }
 
   // 8. 세션 격리와 초기화
   const other = (await call('POST', '/api/session', { body: {} })).json.state;
