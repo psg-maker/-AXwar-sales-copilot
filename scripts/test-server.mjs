@@ -27,6 +27,8 @@ await new Promise((r) => fake.on('listening', r));
 const LLM_ENV = { LLM_API_KEY: 'test-key', LLM_MODEL: 'fake-model', LLM_BASE_URL: `http://127.0.0.1:${fake.address().port}/v1` };
 
 const DB = process.env.DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07';
+// 서버 기동 시 원자료 표를 다시 적재하므로 로컬 DB에서만 실행한다(운영 DATABASE_URL 오용 방지)
+if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(DB).hostname)) { console.error('로컬 DB(127.0.0.1/localhost)에서만 실행합니다. 중단합니다.'); process.exit(1); }
 const PORT = 8190 + Math.floor(Math.random() * 50);
 const BASE = `http://127.0.0.1:${PORT}`;
 const srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: '', ...LLM_ENV }, stdio: ['ignore', 'pipe', 'pipe'] });
