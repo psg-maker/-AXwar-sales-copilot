@@ -3,17 +3,19 @@
   --accent: #1f5fbf; --warn: #a3540a; --warn-bg: #fff4e5; --bad: #b42318; --bad-bg: #fdecea;
   --ok: #18794e; --ok-bg: #e7f6ee; --mock: #6941c6; --mock-bg: #f4f0ff;
   font-family: "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
-  font-size: 15px; color: var(--ink); line-height: 1.55;
+  font-size: 16px; color: var(--ink); line-height: 1.6;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); height: 100dvh; display: flex; flex-direction: column; }
 a { color: var(--accent); }
-.muted { color: var(--muted); font-size: 13px; }
+.muted { color: var(--muted); font-size: 14px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 :focus-visible { outline: 3px solid #1f5fbf; outline-offset: 2px; }
 
 .top { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.layout { display: grid; grid-template-columns: 192px minmax(0, 1fr) 400px; flex: 1; min-height: 0; }
+.layout { display: grid; grid-template-columns: 192px minmax(0, 1fr) 380px; flex: 1; min-height: 0; }
+@media (min-width: 900px) { body.cp-closed .layout { grid-template-columns: 192px minmax(0, 1fr); } }
+body.cp-closed .copilot { display: none; }
 .side { padding: 16px 12px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 10px; border-radius: 6px; text-decoration: none; color: var(--ink); }
 .side a.on { background: #e8effb; color: var(--accent); font-weight: 600; }
@@ -53,7 +55,10 @@ abbr { text-decoration: underline dotted; cursor: help; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-.stat b { display: block; font-size: 20px; }
+.stat b { display: block; font-size: 24px; }
+.stat.total { border-color: #98a2b3; border-width: 2px; }
+.stat.warn { border-left: 4px solid var(--warn); }
+.stat .sub { display: block; margin-top: 4px; }
 
 table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
 th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); }
@@ -95,7 +100,10 @@ textarea { width: 100%; min-height: 220px; }
   .layout { grid-template-columns: minmax(0, 1fr); height: auto; }
   .side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   .legend { display: none; }
-  .copilot { border-left: 0; border-top: 1px solid var(--line); height: 70vh; }
+  /* 좁은 화면: 코파일럿은 본문 뒤가 아니라 아래에서 올라오는 패널. 버튼은 항상 화면에 떠 있다 */
+  .copilot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: 85dvh; border-left: 0; border-top: 2px solid var(--accent); box-shadow: 0 -8px 24px rgba(28, 35, 48, .25); }
+  #cp-toggle { position: fixed; right: 16px; bottom: 16px; z-index: 25; background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(28, 35, 48, .3); }
+  main { padding-bottom: 72px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { overflow: visible; }
   body { height: auto; }
@@ -149,12 +157,13 @@ summary { cursor: pointer; }
 .server-notice, .ans-warn { padding: 12px; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn); border-left-width: 4px; border-radius: 4px; }
 @media (min-width: 900px) and (max-width: 1199px) {
   .layout { grid-template-columns: 168px minmax(0, 1fr) 340px; }
+  body.cp-closed .layout { grid-template-columns: 168px minmax(0, 1fr); }
   main { padding: 20px 16px 32px; }
   .todo { flex-direction: column; }
 }
 @media (max-width: 599px) {
   .top { padding: 12px 16px; }
-  main { padding: 20px 16px 32px; }
+  main { padding: 20px 16px 72px; }
   .notice { margin: 12px 16px 0; }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .kv dt, .kv label { font-weight: 600; margin-top: 8px; }
@@ -162,8 +171,6 @@ summary { cursor: pointer; }
   .filters { align-items: stretch; }
   .filters label { flex-basis: 100%; }
   .filters input { width: 100%; }
-  .copilot { height: auto; min-height: 70vh; }
-  .cp-log { flex: none; max-height: 70vh; }
   .stats { grid-template-columns: minmax(0, 1fr); }
   .demo-area { padding: 12px; }
 }
