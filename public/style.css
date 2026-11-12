@@ -13,15 +13,15 @@ a { color: var(--accent); }
 :focus-visible { outline: 3px solid #1f5fbf; outline-offset: 2px; }
 
 .top { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
-.layout { display: grid; grid-template-columns: 192px minmax(0, 1fr) 380px; flex: 1; min-height: 0; }
-@media (min-width: 900px) { body.cp-closed .layout { grid-template-columns: 192px minmax(0, 1fr); } }
+.layout { display: grid; grid-template-columns: 192px minmax(0, 1fr); flex: 1; min-height: 0; }
 body.cp-closed .copilot { display: none; }
-.side { padding: 16px 12px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.side { overflow-y: auto; min-height: 0; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 10px; border-radius: 6px; text-decoration: none; color: var(--ink); }
 .side a.on { background: #e8effb; color: var(--accent); font-weight: 600; }
 .legend { margin-top: auto; font-size: 12px; color: var(--muted); line-height: 2; }
 .legend p { margin: 0; font-weight: 600; }
-main { overflow: auto; padding: 20px 24px 40px; flex: 1; }
+main { overflow: auto; padding: 20px 24px 88px; flex: 1; }
+main > * { max-width: 1080px; } /* 넓은 화면에서도 읽기 좋은 폭 */
 .mainwrap { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .conn { margin-left: auto; font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
 .conn.ok { color: #344054; background: #f0f2f5; border-color: #98a2b3; }
@@ -80,7 +80,8 @@ tr.bad td { background: var(--bad-bg); }
 .filters input, .filters select, textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 textarea { width: 100%; min-height: 220px; }
 
-.copilot { display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--panel); min-height: 0; min-width: 0; }
+.copilot { position: fixed; right: 16px; bottom: 76px; z-index: 30; width: min(420px, calc(100vw - 32px)); height: min(680px, calc(100dvh - 100px)); display: flex; flex-direction: column; border: 1px solid #98a2b3; border-radius: 12px; background: var(--panel); box-shadow: 0 12px 32px rgba(28, 35, 48, .22); overflow: hidden; }
+#cp-toggle { position: fixed; right: 16px; bottom: 16px; z-index: 31; padding: 10px 18px; border-radius: 999px; font-weight: 600; box-shadow: 0 4px 12px rgba(28, 35, 48, .3); }
 .cp-head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
 .cp-log { flex: 1; min-height: 120px; overflow: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
 .msg { padding: 10px 14px; border-radius: 10px; font-size: 14px; max-width: 100%; line-height: 1.6; overflow-wrap: anywhere; }
@@ -89,7 +90,7 @@ textarea { width: 100%; min-height: 220px; }
 .msg pre { white-space: pre-wrap; font: inherit; background: #fff; border: 1px solid var(--line); padding: 8px; border-radius: 6px; }
 .cp-chips { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); scrollbar-width: thin; }
 .cp-chips button { flex: 0 1 auto; text-align: left; }
-.cp-chips button { background: #fff; color: var(--accent); font-size: 12px; padding: 4px 10px; border-radius: 999px; }
+.cp-chips button { background: #fff; color: var(--accent); font-size: 13px; padding: 4px 10px; min-height: 30px; border-radius: 999px; }
 .cp-form { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .cp-form input { flex: 1; min-width: 0; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
 
@@ -100,10 +101,9 @@ textarea { width: 100%; min-height: 220px; }
   .layout { grid-template-columns: minmax(0, 1fr); height: auto; }
   .side { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--line); }
   .legend { display: none; }
-  /* 좁은 화면: 코파일럿은 본문 뒤가 아니라 아래에서 올라오는 패널. 버튼은 항상 화면에 떠 있다 */
-  .copilot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; height: 85dvh; border-left: 0; border-top: 2px solid var(--accent); box-shadow: 0 -8px 24px rgba(28, 35, 48, .25); }
-  #cp-toggle { position: fixed; right: 16px; bottom: 16px; z-index: 25; background: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(28, 35, 48, .3); }
-  main { padding-bottom: 72px; }
+  /* 좁은 화면: 패널이 아래에서 올라와 화면을 덮는다(뒤쪽은 inert). 열린 동안 떠 있는 버튼은 숨기고 패널의 닫기를 쓴다 */
+  .copilot { left: 0; right: 0; bottom: 0; width: auto; height: 88dvh; border-radius: 12px 12px 0 0; border-width: 2px 0 0; border-color: var(--accent); }
+  body:not(.cp-closed) #cp-toggle { display: none; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   main { overflow: visible; }
   body { height: auto; }
@@ -156,8 +156,7 @@ summary { cursor: pointer; }
 .ans-evidence { padding-top: 12px; border-top: 1px solid var(--line); }
 .server-notice, .ans-warn { padding: 12px; color: var(--warn); background: var(--warn-bg); border: 1px solid var(--warn); border-left-width: 4px; border-radius: 4px; }
 @media (min-width: 900px) and (max-width: 1199px) {
-  .layout { grid-template-columns: 168px minmax(0, 1fr) 340px; }
-  body.cp-closed .layout { grid-template-columns: 168px minmax(0, 1fr); }
+  .layout { grid-template-columns: 168px minmax(0, 1fr); }
   main { padding: 20px 16px 32px; }
   .todo { flex-direction: column; }
 }
@@ -193,3 +192,38 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 #user-guide h2 { margin: 20px 0 6px; font-size: 17px; }
 #user-guide p { margin: 0; }
 @media (max-width: 899px) { .demo-menu { flex-basis: 100%; margin-top: 8px; } }
+
+/* 2차 UX: 탭·폼·업무 카드·사이드바 */
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 16px; border-bottom: 1px solid var(--line); }
+.subtabs a { padding: 8px 14px; margin-bottom: -1px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+.subtabs a[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.lead { max-width: 70ch; margin: 4px 0 12px; }
+.policy { max-width: 70ch; margin: 0 0 16px; font-size: 14px; }
+.policy ul { margin: 6px 0 0; padding-left: 20px; }
+.code { margin-left: 4px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.todo p { margin: 4px 0; }
+.todo .names { margin: 2px 0 6px; }
+.todo .next, .card .next { font-weight: 600; margin-top: 8px; }
+.todo .actions { display: flex; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+.todo details { margin-top: 6px; font-size: 14px; }
+.card h3 { margin: 0 0 6px; font-size: 17px; }
+.card details { margin-top: 8px; }
+.pay-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 16px; }
+[data-unit].is-target, tr[data-unit].is-target td { outline: 3px solid var(--accent); outline-offset: -3px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; max-width: 760px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.form-grid .span2 { grid-column: 1 / -1; margin: 0; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label, .field-label { font-size: 14px; font-weight: 600; }
+.field input, .field select, .field textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid #98a2b3; border-radius: 6px; background: #fff; }
+.field textarea { min-height: 88px; resize: vertical; }
+.current-value { min-height: 42px; padding: 8px 10px; border: 1px dashed #98a2b3; border-radius: 6px; background: #f0f2f5; overflow-wrap: anywhere; }
+.form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.side-guide { margin-top: 12px; padding: 8px 10px; text-align: left; background: none; color: var(--ink); border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+.side-guide:hover { color: var(--accent); }
+@media (max-width: 899px) {
+  .side-guide { margin-top: 0; border-top: 0; color: var(--accent); }
+}
+@media (max-width: 599px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  .todo .actions { width: 100%; }
+}
