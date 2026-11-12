@@ -244,3 +244,19 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .demo-actions { grid-template-columns: minmax(0, 1fr); }
   #cp-toggle { right: 12px; bottom: 12px; padding: 6px 12px; font-size: 14px; }
 }
+
+/* 용어 설명(판매장려금·상신): 글자에 점선 밑줄만. 누르거나 올리면 한 줄 말풍선. 글줄·배치는 그대로. */
+.term-tip {
+  display: inline; margin: 0; padding: 0; border: 0; border-radius: 2px; background: none; color: inherit;
+  font: inherit; line-height: inherit; vertical-align: baseline; white-space: nowrap; max-width: none; overflow-wrap: normal; cursor: help;
+  text-decoration: underline dotted; text-decoration-color: var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px;
+}
+.term-tip:hover, .term-tip[aria-expanded="true"] { text-decoration-color: var(--ink); }
+.term-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tip-pop {
+  position: fixed; z-index: 1000; box-sizing: border-box; width: max-content; max-width: min(520px, calc(100vw - 16px));
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink);
+  box-shadow: 0 4px 12px rgba(28, 35, 48, .12); font-size: 13px; font-weight: 400; line-height: 1.5;
+  white-space: normal; word-break: keep-all; overflow-wrap: break-word; pointer-events: none;
+}
+.tip-pop[hidden] { display: none; }

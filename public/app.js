@@ -7,6 +7,12 @@ import { relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC,
 const THIS_MONTH = '2026-06';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 용어 설명: 지정한 두 용어만. 한 줄, 신입이 바로 이해할 말로.
+const TERMS = {
+  판매장려금: '대리점의 판매 실적에 따라 회사가 지급하는 돈입니다.',
+  상신: '팀 권한을 넘는 건을 영업임원에게 올려 승인을 요청하는 일입니다.',
+};
+const term = (w) => `<button type="button" class="term-tip" data-term="${w}" aria-expanded="false">${w}</button>`; // 점선 밑줄 글자 자체가 설명을 연다
 const krw = (n) => (n == null ? '없음' : n.toLocaleString('ko-KR') + '원');
 const tag = (kind) => `<span class="tag ${kind}">${{ src: '원본', derived: '도출', assume: '가정', mock: '모의' }[kind]}</span>`;
 // 화면에는 거래처명을 먼저 보여 주고 링크를 건다. 코드는 상세·근거 영역에 남긴다.
@@ -275,7 +281,7 @@ function home() {
         `${grp ? `<p class="names">${agencyNames(c.members)}</p>` : ''}
         <p>${grp ? '합산' : '월'} 장려금 <b>${krw(c.total_krw)}</b> · 기준 ${krw(LIMIT_KRW)} 초과 ${tag('derived')}</p>
         ${grp ? `<p class="muted">${linkReason(c.unit_id)}${eachUnder ? ' 한 곳씩 보면 각각 기준 이하입니다.' : ''}</p>` : ''}
-        <p class="next">다음 할 일: ${needEvidence ? '소명·증빙을 확인한 뒤 임원에게 상신하세요.' : '임원에게 상신하세요.'}</p>`,
+        <p class="next">다음 할 일: ${needEvidence ? '소명·증빙을 확인한 뒤 ' : ''}임원에게 ${term('상신')}하세요.</p>`,
         `<a class="btn" href="#/payout/${esc(c.members[0])}">지급 요청에서 처리</a> <a class="btn ghost" href="#/issues">근거 보기</a>`,
         `home-exec-${c.unit_id}`, `${grp ? `그룹 ${esc(c.unit_id)} · ` : ''}거래처 코드 ${c.members.map(esc).join(', ')} · 장려금 ${c.rows.length}건`);
     }),
@@ -610,7 +616,7 @@ function payoutView() {
     .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${esc(actionLabel(a.action))}</button>`).join(' ')
     + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
   return `<h1>거래처·지급 관리</h1>${mgmtTabs('payout')}
-    <p class="lead">요청을 만들면 관련 거래처를 묶어 합산하고 필요한 승인자를 정합니다. 합계가 ${krw(LIMIT_KRW)}를 넘으면 임원에게 상신해야 합니다. ${tag('derived')}</p>
+    <p class="lead">요청을 만들면 관련 거래처를 묶어 합산하고 필요한 승인자를 정합니다. 합계가 ${krw(LIMIT_KRW)}를 넘으면 임원에게 ${term('상신')}해야 합니다. ${tag('derived')}</p>
     <details class="policy" data-key="pay-policy"><summary>보류·승인 규칙 자세히</summary><ul><li>${krw(LIMIT_KRW)}를 넘는 묶음은 팀 승인 버튼 없이 임원 상신만 할 수 있습니다.</li><li>승인된 요청만 회계팀으로 넘어갑니다.</li><li>과거 승인 불일치나 입금 계좌 정황이 있으면 소명 회신 전까지 보류되고, 회신 후 영업지원팀 내부 검토를 권합니다. ${tag('assume')}</li><li>승인·회신은 시연용입니다. ${tag('mock')}</li></ul></details>
     <h2>요청할 수 있는 6월 지급 대기 (${open.length}개)</h2>
     ${open.length ? `<p>${openTeam.length ? `<button data-bulk="team">팀 자체 승인 대상 ${openTeam.length}개 단위 한 번에 요청 만들기</button>` : ''}</p>
@@ -719,6 +725,7 @@ function route(samePage = false) {
   }
   const [page = '', arg = ''] = pagePath().split('/');
   const view = { '': demo ? demoHub : home, agencies: () => agenciesView(LAST_Q), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || (demo ? demoHub : home);
+  hideTip(); // 다시 그리면 아이콘이 바뀌므로 열린 용어 설명을 닫는다
   $('#view').innerHTML = (demo && st.scenario.id === 'B' ? '<p class="note demo-disclaimer"><b>G-011 참고 구조의 가상 그룹이며 실제 G-011 처리 결과가 아님</b></p>' : '') + view();
   rewriteLinks($('#view'));
   showCurrent();
@@ -909,6 +916,60 @@ setInterval(() => { if (STATE && document.visibilityState === 'visible' && pageP
 addEventListener('hashchange', () => { route(); if (workState) refresh(); });
 const guide = $('#user-guide');
 let guideOpener;
+// 용어 설명 말풍선: 문서에 하나만 두고 위치를 계산한다(화면 경계 안, 레이아웃을 밀지 않음).
+// PC는 마우스를 올리거나 키보드로 초점을 주면 보이고 벗어나면 닫힌다. 터치는 누르면 보이고 다른 곳을 누르거나 스크롤하면 닫힌다.
+const tipPop = Object.assign(document.createElement('div'), { id: 'tip-pop', className: 'tip-pop', hidden: true });
+tipPop.setAttribute('role', 'tooltip');
+document.body.append(tipPop);
+let tipFor = null, lastPointer = 'mouse', tipWasOpen = false;
+function showTip(btn) {
+  if (tipFor && tipFor !== btn) hideTip();
+  tipFor = btn;
+  tipPop.textContent = TERMS[btn.dataset.term] || '';
+  tipPop.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  btn.setAttribute('aria-describedby', 'tip-pop');
+  placeTip();
+}
+// 스크롤·창 크기 변경 때는 따라 움직이고, 아이콘이 화면 밖으로 나가면 닫는다(초점 이동으로 생긴 작은 스크롤에 닫히지 않게)
+function placeTip() {
+  if (!tipFor) return;
+  const r = tipFor.getBoundingClientRect();
+  if (!tipFor.isConnected || r.bottom < 0 || r.top > window.innerHeight) { hideTip(); return; }
+  const w = tipPop.offsetWidth, h = tipPop.offsetHeight, gap = 6, pad = 8;
+  const left = Math.min(Math.max(pad, r.left + r.width / 2 - w / 2), window.innerWidth - w - pad);
+  // 위쪽 우선: 이미 읽은 줄을 덮고, 다음에 누를 버튼·링크(아래쪽)는 가리지 않는다. 위에 자리가 없으면 아래.
+  const top = r.top - gap - h >= pad ? r.top - gap - h : Math.min(r.bottom + gap, window.innerHeight - pad - h);
+  tipPop.style.left = `${left}px`; tipPop.style.top = `${top}px`;
+}
+function hideTip() {
+  if (!tipFor) return;
+  tipFor.setAttribute('aria-expanded', 'false');
+  tipFor.removeAttribute('aria-describedby');
+  tipFor = null; tipPop.hidden = true;
+}
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.term-tip');
+  lastPointer = e.pointerType || 'mouse';
+  tipWasOpen = Boolean(b) && b === tipFor && !tipPop.hidden; // 누르기 전 상태(터치 시 초점이 먼저 열어도 토글이 꼬이지 않게)
+  if (!b) hideTip();
+});
+document.addEventListener('pointerover', (e) => { const b = e.target.closest('.term-tip'); if (b && e.pointerType === 'mouse') showTip(b); });
+document.addEventListener('pointerout', (e) => { const b = e.target.closest('.term-tip'); if (b && e.pointerType === 'mouse' && b === tipFor && !b.contains(e.relatedTarget) && !(document.activeElement === b && b.matches(':focus-visible'))) hideTip(); }); // 마우스로 눌러 생긴 초점은 유지 이유가 아님(키보드 초점일 때만 유지)
+document.addEventListener('focusin', (e) => { const b = e.target.closest('.term-tip'); if (b) showTip(b); });
+document.addEventListener('focusout', (e) => { if (e.target.closest('.term-tip') === tipFor) hideTip(); });
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('.term-tip');
+  if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  // 터치: 같은 아이콘을 다시 누르면 닫힘. 마우스·키보드는 이미 보이는 상태를 유지(누르면 사라지는 일 없음).
+  if (lastPointer !== 'mouse' && tipWasOpen) { hideTip(); b.blur(); } else showTip(b);
+  lastPointer = 'mouse'; tipWasOpen = false;
+}, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipFor) hideTip(); });
+window.addEventListener('scroll', placeTip, true);
+window.addEventListener('resize', placeTip);
+
 $('#open-guide').addEventListener('click', (e) => { guideOpener = e.currentTarget; guide.showModal(); $('#guide-title').focus(); });
 $('#close-guide').addEventListener('click', () => guide.close());
 guide.addEventListener('close', () => guideOpener?.focus());
