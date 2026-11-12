@@ -15,6 +15,9 @@ const HELP = /(뭘|뭐|어떤\s*걸?)\s*(물어|질문)|사용법|어떻게\s*(�
 const WHOLE = /전체|모든|이번\s*달\s*지급|지급\s*(대상|대기)/;
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// 상호 뒤 숫자가 거래처 번호인지: 뒤에 단위(월·만원·건 등)가 붙으면 기간·금액이다('금강상사 5월'은 금강상사5가 아님)
+// 단위로 시작하는 낱말(월별·원장·명의·주소…)과 조사 '만'(24만 왜)은 단위가 아니다.
+const NOT_UNIT = '(?!\\d|\\s*[-./~∼]\\s*\\d|\\s*(?:월(?!별|간|급)|일(?!치|부|반|정|단|괄|자)|년|만(?=\\s*(?:원|넘|초과|이상(?!\\s*징후)|이하|미만|이내|보다|아래|밑|\\d))|천\\s*원|억|백\\s*만|원(?![장래인본가칙])|건(?!강|물|별)|곳|개(?!요|월)|명(?!의|단|세|칭)|%))';
 // 표시용 상호: 괄호 설명은 뺀다(시연 상호 '가람유통(가상·G-011 참고)'가 원자료 그룹 번호를 답에 섞지 않게)
 const nameOf = (S, id) => S.agencies.find((a) => a.agency_id === id)?.agency_name?.replace(/\s*\(.*\)\s*$/, '') || id;
 const SKILLS = '이번 달 지급 대상, 거래처별 필요한 승인자와 그 이유, 관련 거래처 묶음, 과거 승인권한 불일치, 소명이 필요한 부분, 월별 실적 비교, 금액 조건 조회(예: 기준 넘는 곳)';
@@ -45,22 +48,27 @@ export function understand(question, S, prev = {}, pageAgency = null) {
   for (const a of byLen) {
     const nm = nameOf(S, a.agency_id), m = nm.match(/^(.*?)(\d+)$/);
     if (nm.length < 2) continue;
-    const re = new RegExp(`(?<![가-힣])${m ? `${esc(m[1])}\\s*${m[2]}` : esc(nm)}(?!\\d)`, 'g');
+    const re = new RegExp(`(?<![가-힣])${m ? `${esc(m[1])}\\s*${m[2]}${NOT_UNIT}` : `${esc(nm)}(?!\\d)`}`, 'g');
     // 계산용 질문에는 코드만 남긴다('성일상사24 말고 D-001' → 'D-024 말고 D-001': 기존 제외 문법을 그대로 쓴다). 원문은 LLM·로그에 따로 간다.
     if (re.test(q)) { q = q.replace(re, a.agency_id); }
   }
   // 숫자 없는 상호: 한 곳이면 확정, 여러 곳이면 추측하지 않고 되묻는다
   const bases = new Map();
   for (const a of S.agencies) { const b = a.agency_name.replace(/\d+$/, ''); if (b !== a.agency_name) bases.set(b, [...(bases.get(b) || []), a.agency_id]); }
+  // 위에서 맞는 거래처로 바뀌지 않고 남은 상호(숫자 없음, '상호 5월'처럼 단위가 붙은 숫자, 없는 번호)를 처리한다
   for (const [b, ids] of bases) {
-    const re = new RegExp(`(?<![가-힣])${esc(b)}(?!\\s*\\d)`, 'g');
+    const re = new RegExp(`(?<![가-힣])${esc(b)}(?!\\s*\\d+${NOT_UNIT})`, 'g');
+    const wrong = q.match(new RegExp(`(?<![가-힣])${esc(b)}\\s*(\\d+)${NOT_UNIT}`));
+    if (wrong) return { q, resolved: {}, reply: { intent: 'clarify', target: b, text: `‘${b}${wrong[1]}’은(는) 자료에 없는 거래처입니다. ‘${b}’는 자료에 ${ids.length}곳 있습니다: ${ids.map((id) => nameOf(S, id)).join(', ')}. 상호를 숫자까지 정확히 알려 주세요.`,
+      links: ids.slice(0, 3).map((id) => ({ href: `#/agency/${id}`, label: `${nameOf(S, id)} 보기` })) } };
     if (!re.test(q)) continue;
-    if (ids.length === 1) { q = q.replace(re, ids[0]); continue; }
+    // 바로 뒤에 숫자(6월·200만원·2025-06)가 붙어 있으면 띄어 쓴다: 'D-0246월'처럼 번호와 숫자가 합쳐지지 않게
+    if (ids.length === 1) { q = q.replace(re, (m, off, s) => (/\d/.test(s[off + m.length] || '') ? `${ids[0]} ` : ids[0])); continue; }
     return { q, reply: { intent: 'clarify', target: b, text: `‘${b}’는 자료에 ${ids.length}곳 있습니다: ${ids.map((id) => nameOf(S, id)).join(', ')}. 어느 거래처인지 숫자까지 알려 주세요.`,
       links: ids.slice(0, 3).map((id) => ({ href: `#/agency/${id}`, label: `${nameOf(S, id)} 보기` })) }, resolved: {} };
   }
   const issue = amountIssue(q);
-  if (issue) return { q, resolved: {}, reply: { intent: 'clarify', target: '금액 조건', text: `금액 조건은 한 번에 하나, 정수 금액으로 물어봐 주세요(${issue}는 지원하지 않습니다). 예: “200만 원 넘는 거래처”, “150만 원 이하인 곳”`, links: [] } };
+  if (issue) return { q, resolved: {}, reply: { intent: 'clarify', target: '금액 조건', text: `이 금액 조건은 그대로 계산하면 뜻이 달라질 수 있어 답하지 않았습니다(이유: ${issue}). 조건 하나를 정수 금액으로 물어봐 주세요. 예: “200만 원 넘는 거래처”, “200만 원 이하인 곳”(‘넘지 않는’은 ‘이하’로)`, links: [] } };
   const explicit = Boolean(pageAgency) || /\b[DTG]-\d{3}\b/.test(q) || S.agencies.some((a) => a.representative_name && q.includes(a.representative_name));
   const intent = classify(q);
 

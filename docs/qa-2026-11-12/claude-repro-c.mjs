@@ -1,0 +1,5 @@
+const B='http://localhost:8092';
+const j=async(p,b,sid)=>{const t=Date.now();const r=await fetch(B+p,{method:'POST',headers:{'content-type':'application/json',...(sid?{'x-session-id':sid}:{})},body:JSON.stringify(b)});return {ms:Date.now()-t,b:await r.json()}};
+const sid=(await j('/api/session',{})).b.state.session_id;
+const Q=[['성일상사200만원 넘는 거래처'],['성일상사6월 합계'],['금강상사11 월별 합계'],['금강상사11 원장 금액'],['성일상사24만 왜 임원 승인이야?'],['이 대리점 150만원 이하인가?','D-024'],['이 거래처 200만원 넘어?','D-024'],['150만 원 이하 거래처와 건수','D-024'],['반려 건 제외한 200만원 넘는 거래처'],['200만원 넘는 곳이 많지 않으면 모두 알려줘'],['200만원 넘는 거래처가 아닌 곳도 있나요?'],['삼정상사 20만원 넘어?'],['대륙상사 6월 실적 알려줘'],['200만원 넘지 않는 곳 몇 곳?'],['200만원 초과하지 않는 거래처'],['금강상사 4월말 합계'],['성일상사24만 이상 징후 알려줘'],['금강상사11 건별 내역'],['문의:이 거래처 150만원 이하인가?','D-024']];
+for(const [q,ag] of Q){const r=await j('/api/copilot',{question:q,...(ag?{agency_id:ag}:{})},sid);const b=r.b;console.log(`\n[${b.source}|${b.intent}|${r.ms}ms] ${q}${ag?' page='+ag:''}${b.validation&&!b.validation.ok?' VAL_FAIL '+b.validation.reasons.join('/'):''}\nA: ${(b.answer||'').replace(/\n+/g,' ⏎ ').slice(0,260)}`)}

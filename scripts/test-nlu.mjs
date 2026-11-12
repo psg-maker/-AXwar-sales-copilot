@@ -129,6 +129,75 @@ T('답을 보류한 조회는 기억을 바꾸지 않음', () => { const r = ask
   n++;
 }
 
+// ---------- QA 1순위(2026-11-12): 상호+숫자, 화면 거래처 축소, 부정·제외 조건 ----------
+T('C2 상호 뒤 월은 거래처 번호가 아님(여러 곳이면 되묻기)', () => {
+  for (const q of ['금강상사 5월 합계 얼마?', '대륙상사 6월 실적 알려줘', '삼정상사 20만원 넘어?', '대륙상사6월 실적']) {
+    const r = ask(q); assert.equal(r.kind, 'reply', q); assert.equal(r.intent, 'clarify', q); has(r, /숫자까지/);
+  }
+  const u = understand('금강상사 5월 합계 얼마?', S); assert.doesNotMatch(u.q, /D-005/);
+});
+T('C2 한 곳뿐인 상호 뒤 월은 그 거래처', () => {
+  const r = ask('성일상사 6월 합계'); assert.equal(r.kind, 'rules'); assert.match(r.q2, /D-024 6월/); has(r, /D-024/); not(r, /37,159,812/);
+});
+T('C2 상호+번호+월은 그대로 그 거래처', () => {
+  assert.match(understand('대륙상사6 6월 실적', S).q, /^D-006 6월/);
+  assert.match(understand('성일상사24 5월 합계', S).q, /^D-024 5월/);
+});
+T('C2 없는 번호는 추측하지 않음', () => {
+  const r = ask('성일상사99 금액'); assert.equal(r.intent, 'clarify'); has(r, /성일상사99/, /성일상사24/);
+  const r2 = ask('금강상사99 금액'); assert.equal(r2.intent, 'clarify'); has(r2, /4곳/);
+});
+T('C1 상세 화면의 금액 조건은 전체 기준(화면 거래처로 몰래 좁히지 않음)', () => {
+  const all = ask('150만 원 이하 거래처와 건수'), onPage = ask('150만 원 이하 거래처와 건수', { page: 'D-024' });
+  assert.equal(onPage.intent, 'filter'); has(all, /36곳/); has(onPage, /36곳/);
+});
+T('C1 명시하거나 이 거래처라고 하면 범위를 답에 밝힘', () => {
+  for (const [q, page] of [['D-024 200만원 넘어?', undefined], ['이 거래처 200만원 넘어?', 'D-024']]) {
+    const r = ask(q, { page }); assert.equal(r.intent, 'filter', q); has(r, /D-024/, /1곳/);
+  }
+  has(ask('D-001 200만원 넘어?'), /대성상사1\(D-001\)/, /0곳/);
+});
+T('H7 부정·제외 금액 조건은 되묻기', () => {
+  for (const q of ['200만원 넘지 않는 곳 몇 곳?', '200만원 안 넘는 거래처', '200만원 넘는 곳 빼고 알려줘', 'D-024 말고 200만원 넘는 곳']) {
+    const r = ask(q); assert.equal(r.intent, 'clarify', q); not(r, /는 지원하지/);
+  }
+  const r = ask('아까 말한 곳 빼고 200만원 넘는 곳', { prev: G011 }); assert.equal(r.intent, 'clarify');
+  // 기간만 뺀 것은 금액 조건과 무관: 그대로 조회
+  assert.equal(ask('지난달 말고 이번 달 200만원 넘는 곳').intent, 'filter');
+});
+// Sol 재검토(2026-11-12) 지적
+T('C2 붙여 쓴 상호+금액·날짜는 숫자를 보존', () => {
+  const r = ask('성일상사200만원 넘는 거래처'); assert.equal(r.intent, 'filter'); has(r, /2,000,000원 초과/, /1곳/);
+  assert.match(understand('성일상사6월 합계', S).q, /D-024 6월/);
+  assert.match(understand('성일상사2025-06 왜 임원 승인이야?', S).q, /D-024 2025-06/);
+  assert.ok(!understand('성일상사 5~6월 합계', S).reply); assert.match(understand('성일상사 5~6월 합계', S).q, /^D-024 5~6월/);
+});
+T('C2 단위처럼 보이는 낱말·조사는 번호를 지우지 않음', () => {
+  for (const [q, id] of [['금강상사11 월별 합계', 'D-011'], ['금강상사11 원장 금액', 'D-011'], ['성일상사24만 왜 임원 승인이야?', 'D-024'], ['성일상사24 주소 알려줘', 'D-024'], ['성일상사24 명의 계좌', 'D-024']]) assert.match(understand(q, S).q, new RegExp(`^${id}`), q);
+});
+T('C1 화면 거래처를 가리키는 여러 표현', () => {
+  for (const q of ['이 대리점 150만원 이하인가?', '현재 거래처 150만원 이하인가?', '(이 거래처) 150만원 이하인가?', '해당 업체 150만원 이하야?']) {
+    const r = ask(q, { page: 'D-024' }); has(r, /성일상사24\(D-024\) 범위에서/, /0곳/);
+  }
+  has(ask('여기저기 흩어진 150만원 이하 거래처', { page: 'D-024' }), /36곳/);
+  // 범위를 좁힌 조회도 LLM 경로 검증을 통과(전체 집계로 오인하지 않음)
+  const cat = buildCatalog('이 거래처 200만원 넘어?', S, { agency_id: 'D-024' });
+  const p = composePlan(JSON.stringify({ sentences: cat.sentences.filter((s) => s.topic === 'filter' && s.kind === 'fact').map((s) => s.id).slice(0, 4), actions: [] }), cat);
+  assert.ok(p.ok, p.reasons.join('/'));
+});
+T('Sol 재확인 2차 지적', () => {
+  for (const q of ['200만원 초과하지 않는 거래처', '200만원 넘지는 않는 곳']) assert.equal(ask(q).intent, 'clarify', q);
+  const r = ask('금강상사 4월말 합계'); assert.equal(r.intent, 'clarify'); has(r, /4곳/);
+  const u = understand('성일상사24만 이상 징후 알려줘', S); assert.match(u.q, /^D-024만 이상 징후/); assert.notEqual(ask('성일상사24만 이상 징후 알려줘').intent, 'filter');
+  assert.match(understand('금강상사11 건별 내역', S).q, /^D-011/);
+  for (const q of ['문의:이 거래처 150만원 이하인가?', '「이 거래처」 150만원 이하인가?']) has(ask(q, { page: 'D-024' }), /범위에서/, /0곳/);
+});
+T('H7 금액 비교와 무관한 부정·반려 제외는 막지 않음', () => {
+  has(ask('반려 건 제외한 200만원 넘는 거래처'), /1곳/);
+  has(ask('200만원 넘는 곳이 많지 않으면 모두 알려줘'), /1곳/);
+  for (const q of ['200만원 넘는 거래처가 아닌 곳도 있나요?', '200만원 이하가 아니면 알려줘', '200만원보다 많지 않은 곳', '5월 말고 6월 200만원 넘는 곳']) assert.equal(ask(q).intent, 'clarify', q);
+});
+
 // ---------- 표시 ----------
 T('상호 표시는 실제 자료의 대응', () => {
   assert.equal(withNames('D-024와 D-024', S), '성일상사24(D-024)와 D-024');
