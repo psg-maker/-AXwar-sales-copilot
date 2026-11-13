@@ -427,7 +427,7 @@ function changesView(preset = '') {
     <h2>변경 기록하기</h2>
     <form id="chg-form" class="form-grid" aria-describedby="chg-help">
       <p id="chg-help" class="muted span2">모든 항목을 입력해야 저장됩니다.</p>
-      <div class="field"><label for="chg-agency">거래처</label><select id="chg-agency" required>${AG.map((x) => `<option value="${esc(x.agency_id)}" ${x.agency_id === a.agency_id ? 'selected' : ''}>${esc(x.agency_name)} (${esc(x.agency_id)})</option>`).join('')}</select></div>
+      <div class="field"><label for="chg-agency">거래처</label><select id="chg-agency" required>${AG.map((x) => `<option value="${esc(x.agency_id)}" ${x.agency_id === a.agency_id ? 'selected' : ''}>${esc(x.agency_name)}</option>`).join('')}</select></div>
       <div class="field"><label for="chg-field">바꿀 항목</label><select id="chg-field" required>${Object.entries(CHANGE_FIELDS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
       <div class="field"><span class="field-label" id="chg-current-label">현재 값</span><div id="chg-current" class="current-value" role="status" aria-labelledby="chg-current-label"></div></div>
       <div class="field"><label for="chg-new">새 값</label><input id="chg-new" required autocomplete="off"></div>
