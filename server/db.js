@@ -10,6 +10,8 @@ export const query = (text, params) => pool.query(text, params);
 // fn(client)를 한 트랜잭션으로 실행. 예외가 나면 되돌린다.
 export async function tx(fn) {
   const client = await pool.connect();
+  const onError = (e) => console.error('pg client error:', e.message); // 사용 중 연결이 끊겨도 프로세스가 죽지 않게(pool.on('error')는 유휴 연결만 받음)
+  client.on('error', onError);
   try {
     await client.query('BEGIN');
     const out = await fn(client);
@@ -19,6 +21,7 @@ export async function tx(fn) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
   } finally {
+    client.off('error', onError);
     client.release();
   }
 }
@@ -48,12 +51,14 @@ export async function migrateAndSeed() {
   return { dataset: d.dataset || 'original', agencies: d.agencies.length, rebates: d.rebates.length, deposits: d.deposits.length };
 }
 
-export async function loadSource() {
+// c: 트랜잭션 연결. 주면 그 연결로 읽는다 — 트랜잭션이 연결을 쥔 채 풀에서 또 빌리면 동시 요청 때 풀(5개)이 서로를 기다리며 고갈된다.
+export async function loadSource(c) {
+  const q = c ? (text) => c.query(text) : (text) => query(text);
   const [a, r, dp, m] = await Promise.all([
-    query('SELECT row FROM src_agencies ORDER BY agency_id'),
-    query('SELECT row FROM src_rebates ORDER BY rebate_id'),
-    query('SELECT row FROM src_deposits ORDER BY deposit_id'),
-    query('SELECT key, value FROM app_meta'),
+    q('SELECT row FROM src_agencies ORDER BY agency_id'),
+    q('SELECT row FROM src_rebates ORDER BY rebate_id'),
+    q('SELECT row FROM src_deposits ORDER BY deposit_id'),
+    q('SELECT key, value FROM app_meta'),
   ]);
   const meta = Object.fromEntries(m.rows.map((x) => [x.key, x.value]));
   return { agencies: a.rows.map((x) => x.row), rebates: r.rows.map((x) => x.row), deposits: dp.rows.map((x) => x.row), ...meta };

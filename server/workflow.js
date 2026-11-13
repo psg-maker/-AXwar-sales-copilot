@@ -13,13 +13,13 @@ export const THIS_MONTH = '2026-06'; // 가정: 기준일에 미지급인 6월 �
 
 // 원본은 요청마다 DB(src_*)에서 다시 읽는다. 캐시하면 DB에 추가·정정된 자료가 재기동 전까지 탐지에 반영되지 않는다.
 // shortcut: 수백 행 규모라 매번 읽는다. 자료가 수만 행이 되면 변경 시각 기반 캐시로 바꾼다.
-export async function source() { return loadSource(); }
+export async function source(c) { return loadSource(c); }
 
 const pad = (n) => String(n).padStart(3, '0');
 
 // 세션의 저장 상태 + 원본으로 현재 판정을 계산한다.
 export async function compute(c, sid) {
-  const src = await source();
+  const src = await source(c);
   const changes = (await c.query('SELECT doc FROM master_changes WHERE session_id = $1 ORDER BY change_id', [sid])).rows.map((x) => x.doc);
   const reqRows = (await c.query('SELECT doc, version FROM payout_requests WHERE session_id = $1 ORDER BY request_id', [sid])).rows;
   const requests = reqRows.map((x) => ({ ...x.doc, version: x.version }));

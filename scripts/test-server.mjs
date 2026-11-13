@@ -241,6 +241,10 @@ try {
   const noSid = await call('GET', '/api/state', {});
   assert.equal(noSid.status, 401);
 
+  // 동시 요청: 트랜잭션이 연결을 쥔 채 원본을 풀에서 또 빌리면 풀(5개)이 고갈돼 500·프로세스 종료(2026-11-13 운영 장애)
+  const burst = await Promise.all(Array.from({ length: 30 }, (_, i) => call('GET', i % 2 ? '/api/accounting/inbox' : '/api/state', { sid })));
+  assert.deepEqual([...new Set(burst.map((r) => r.status))], [200], '동시 요청 30건 모두 성공');
+
   console.log('server API OK');
 } catch (e) {
   console.error(log);
