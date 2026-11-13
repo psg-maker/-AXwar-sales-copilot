@@ -318,6 +318,20 @@ try {
   assert.equal(judge(reset2), judge(base0), '초기화 후 원본 판정과 같음');
   assert.deepEqual([reset2.changes.length, reset2.requests.length], [0, 0]);
   assert.deepEqual(reset2.agencies, base0.agencies, '거래처 정보도 원본 그대로');
+  // 시연 작업공간: 새 시연을 시작하면 오래 손대지 않은 지난 시연만 지운다. 사람 작업공간과 진행 중인 시연은 건드리지 않는다.
+  const human = (await ok('POST', '/api/session', null, {})).state.session_id;
+  await ok('POST', '/api/requests', human, { unit_ids: ['D-001'] });
+  const oldDemo = (await ok('POST', '/api/session', null, { demo: true })).state.session_id;
+  await ok('POST', '/api/requests', oldDemo, { unit_ids: ['D-002'] });
+  const liveDemo = (await ok('POST', '/api/session', null, { demo: true })).state.session_id;
+  await db("UPDATE sessions SET last_seen = now() - interval '2 hours' WHERE session_id = $1", [oldDemo]);
+  assert.equal((await ok('POST', '/api/session', null, { demo: true })).cleaned, 1, '오래 둔 시연 작업공간만 정리');
+  assert.equal((await db('SELECT 1 FROM sessions WHERE session_id = $1', [oldDemo])).length, 0, '지난 시연 작업공간 삭제');
+  assert.equal((await db('SELECT 1 FROM payout_requests WHERE session_id = $1', [oldDemo])).length, 0, '그 안의 지급 요청도 함께 삭제');
+  assert.equal((await db('SELECT 1 FROM sessions WHERE session_id = $1', [liveDemo])).length, 1, '진행 중인 다른 시연은 유지');
+  assert.equal((await db('SELECT scenario FROM sessions WHERE session_id = $1', [human]))[0].scenario, null, '사람 작업공간은 시연 표시 없음');
+  assert.equal((await get(human)).requests.length, 1, '사람 작업공간 기록 그대로');
+  assert.equal((await call('POST', '/api/session', null, { session_id: liveDemo })).status, 403, '시연 작업공간은 업무 작업공간으로 못 엶');
   assert.equal(await srcHash(), original, '원자료 표 불변');
-  console.log('test-scenario: P0 그룹 표시·홈 상태·40건/38개 정합성, 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 원자료 불변 OK');
+  console.log('test-scenario: P0 그룹 표시·홈 상태·40건/38개 정합성, 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 시연 작업공간 정리, 원자료 불변 OK');
 } finally { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } }

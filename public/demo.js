@@ -63,7 +63,8 @@ function buildSteps(ctx) {
         const st = await getState();
         ctx.baseline = st; // '깨끗한 초기 상태' = 초기화 검증의 기준값
         return [['지급 요청', 0, st.requests.length], ['거래처 정보 변경', 0, st.changes.length],
-          ['소명 요청서', 0, st.letters.length], ['6월 지급 대기 건수', 40, pendingCount(st)]];
+          ['소명 요청서', 0, st.letters.length], ['6월 지급 대기 건수', 40, pendingCount(st)],
+          ['지난 시연 기록 정리(사람 작업공간 제외)', '0개 이상', `${ctx.cleaned}개`, true]];
       } },
     { scene: '상황 1/3 · 정상 처리', title: '지급 요청 작성 · 대성상사1(단독, 정황 없음)', actor: '사람(담당자)', tag: 'derived', hash: '#/payout',
       run: async () => {
@@ -335,6 +336,7 @@ async function runDemo() {
   try {
     const started = await W().demoStart(); // 전용 작업공간(메모리에만 보관)
     prev = started.prev;
+    ctx.cleaned = started.cleaned || 0; // 중간에 멈춘 지난 시연 기록 정리 건수
     const steps = buildSteps(ctx);
     for (let i = 0; i < steps.length; i++) {
       const s = steps[i];

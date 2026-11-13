@@ -861,10 +861,10 @@ window.W07 = {
     const prev = SID;
     DEMO_MODE = true;
     try {
-      const out = await api('POST', '/api/session', {}); // session_id를 보내지 않으면 서버가 항상 새로 만든다
+      const out = await api('POST', '/api/session', { demo: true }); // session_id를 보내지 않으면 서버가 항상 새로 만든다
       applyState(out.state);
       route();
-      return { sid: currentSid(), prev, state: out.state };
+      return { sid: currentSid(), prev, state: out.state, cleaned: out.cleaned || 0 };
     } catch (e) { DEMO_MODE = false; SID = prev; throw e; }
   },
   // 시연 종료: PASS든 중단이든 원래 작업공간 화면으로 돌아온다.

@@ -58,15 +58,23 @@ export async function handleApi(req, res, pathname) {
     // 작업공간 발급·복원: 보낸 ID가 있으면 이어 쓰고, 없거나 모르는 ID면 새로 만든다.
     if (m === 'POST' && pathname === '/api/session') {
       const body = await readJson(req);
-      allowOnly(body, ['session_id']);
+      allowOnly(body, ['session_id', 'demo']);
+      const demo = body.demo === true; // 시연 전용 작업공간: sessions.scenario = 'demo'로 표시해 사람 작업공간과 구분한다
       let sid = typeof body.session_id === 'string' && UUID.test(body.session_id) ? body.session_id : null;
-      let restored = false;
+      let restored = false, cleaned = 0;
       // 시연 세션(진행 중·종료 모두)은 업무 작업공간으로 이어 쓸 수 없다
       if (sid && (await query('SELECT 1 FROM sessions WHERE session_id = $1 AND scenario IS NOT NULL', [sid])).rowCount) throw new HttpError(403, 'DEMO_NOT_RESTORABLE', '시연 세션은 업무 작업공간으로 열 수 없습니다.');
       if (sid) restored = (await query('UPDATE sessions SET last_seen = now() WHERE session_id = $1', [sid])).rowCount > 0;
-      if (!restored) { sid = randomUUID(); await query('INSERT INTO sessions (session_id) VALUES ($1)', [sid]); }
+      if (!restored) {
+        sid = randomUUID();
+        await query('INSERT INTO sessions (session_id, scenario) VALUES ($1, $2)', [sid, demo ? 'demo' : null]);
+        // 시연을 중간에 멈추면 그 작업공간 기록이 남는다. 새 시연을 시작할 때 오래 손대지 않은 지난 시연만 지운다.
+        // 사람 작업공간은 scenario가 비어 있어 대상이 아니고, 진행 중인 다른 시연은 last_seen이 계속 갱신돼 남는다.
+        // 자식 행은 ON DELETE CASCADE로 함께 지워지고, ai_logs는 세션 외래키가 없어 감사 기록으로 남는다.
+        if (demo) cleaned = (await query(`DELETE FROM sessions WHERE scenario = 'demo' AND session_id <> $1 AND last_seen < now() - interval '30 minutes'`, [sid])).rowCount;
+      }
       const state = await tx(async (c) => W.publicState(await W.compute(c, sid), sid));
-      return send(res, 200, { ok: true, restored, state });
+      return send(res, 200, { ok: true, restored, cleaned, state });
     }
 
     const sid = sessionId(req);
