@@ -1,6 +1,6 @@
 import { renderMarkdown } from './markdown.js';
 import { NOTICES } from './explain.js';
-import { GLOSSARY } from './understand.js';
+import { GLOSSARY, withNames } from './understand.js';
 import { dataQuality, blockingFor } from './quality.js';
 import { relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC, transition, blockedRebateIds, initialStatus, TRANSITIONS, applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, causeHints, CAUSES, postReview, payeeWarnings, POST_HANDOFF } from './rules.js';
 
@@ -16,7 +16,29 @@ const tag = (kind) => `<span class="tag ${kind}">${{ src: '원본', derived: '�
 const nameOf = (id) => agency(id)?.agency_name || id;
 const agn = (id) => `<a href="#/agency/${esc(id)}">${esc(nameOf(id))}</a>`;
 const who = (members) => (members.length > 1 ? `관련 거래처 ${members.length}곳` : esc(nameOf(members[0])));
-const codeNote = (text) => `<span class="code">${esc(text)}</span>`;
+const codeNote = (text) => `<span class="code ref" data-ref="code">${esc(text)}</span>`; // 계약 §3: .ref는 기본 숨김
+// 계약 §3: 화면·코파일럿 글자 속 식별 코드를 .ref로 감싼다. 감싼 것·입력·요청서 본문·[data-raw]는 건너뛴다.
+// 코드만 든 괄호 '(D-011)'은 괄호째 감싸 숨겼을 때 빈 괄호가 남지 않게 한다.
+const CODE = '(?:AR-D|PR|DP|DR|RB|CH|CS|TR|TD|D[A-D]?|T|G)-\\d{3,5}(?:-\\d+)?';
+const CODE_RE = new RegExp(`\\(${CODE}\\)|(?<![A-Za-z0-9-])${CODE}(?!\\d)`, 'g');
+function wrapRefs(root) {
+  const skip = '.ref, [data-raw], script, style, textarea, option, select, pre, input';
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : n.data.search(CODE_RE) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+  const nodes = [];
+  while (w.nextNode()) nodes.push(w.currentNode);
+  for (const n of nodes) {
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    for (const m of n.data.matchAll(CODE_RE)) {
+      const s = Object.assign(document.createElement('span'), { className: 'ref', textContent: m[0] });
+      s.dataset.ref = 'code';
+      frag.append(n.data.slice(last, m.index), s);
+      last = m.index + m[0].length;
+    }
+    frag.append(n.data.slice(last));
+    n.replaceWith(frag);
+  }
+}
 // 거래처·지급 관리: 기존 두 화면(#/agencies, #/payout)을 탭 링크로 묶는다. 해시·코파일럿 링크는 그대로.
 const mgmtTabs = (cur) => `<nav class="subtabs" aria-label="거래처·지급 관리">${[['agencies', '거래처·장려금 현황'], ['payout', '지급 요청·승인']].map(([p, l]) => `<a href="#/${p}"${p === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 let LAST_Q = ''; // 거래처 검색어: 상세·탭을 오가도 유지(새로고침하면 비움)
@@ -42,6 +64,8 @@ function saveDemo() {
   $('#demo-link').hidden = !DEMO;
 }
 function leaveDemo(message = '') {
+  if (DEMO) cpLogs.delete(DEMO.sid); // 끝난 시연 대화는 다시 열 수 없으니 버린다
+  if (cpContext === DEMO?.sid) cpContext = null;
   DEMO = null; demoState = null; saveDemo();
   routeNotice = message;
   location.hash = '#/';
@@ -361,7 +385,7 @@ function agencyView(id) {
     <dl class="kv"><dt>대표자</dt><dd>${esc(a.representative_name)} ${tag('src')}</dd><dt>주소</dt><dd>${esc(a.address)}</dd>
       <dt>정산계좌</dt><dd>${esc(a.bank_account_no)}</dd><dt>사업자번호</dt><dd>${esc(a.business_reg_no)}</dd><dt>등록일</dt><dd>${esc(a.registered_date)}</dd>
       <dt>관련 거래처</dt><dd>${g ? `${agencyNames(g.members.filter((m) => m !== id))} ${tag('derived')}<br><span class="muted">${esc(linkReason(g.group_id))}</span>` : '없음'}</dd>
-      <dt>식별 코드</dt><dd>${codeNote(`거래처 ${id}`)}${g ? ` ${codeNote(`그룹 ${g.group_id}`)}` : ''}</dd></dl>
+      <dt class="ref" data-ref="code">식별 코드</dt><dd>${codeNote(`거래처 ${id}`)}${g ? ` ${codeNote(`그룹 ${g.group_id}`)}` : ''}</dd></dl>
     <p><button id="mk-case" data-id="${esc(id)}">소명 요청 초안 만들기</button> <span class="muted">초안은 규칙 기반 템플릿 ${tag('mock')} · 담당자가 확인 후 저장</span></p>
     ${changesFor(id)}
     <h2>장려금 기록</h2>
@@ -661,17 +685,19 @@ function draftView(id) {
 }
 
 // ---------- 라우터 ----------
+const unitNames = (u) => (STATE.groups.find((g) => g.group_id === u)?.members || [u]).map(nameOf).join('·');
 function reviewSummary() {
   const items = STATE.review_items || [];
   const section = (done) => items.filter((x) => x.done === done).map((x, i) => {
     const req = loadReqs().find((r) => r.request_id === x.request_id);
-    return `<div class="card"><b>${esc(x.unit_id)} · ${esc(x.label)}</b><p><span class="pill ${done ? 'ok' : 'warn'}">${esc(x.state)}</span></p>
+    return `<div class="card"><b>${esc(unitNames(x.unit_id))} ${codeNote(`(${x.unit_id})`)} · ${esc(x.label)}</b><p><span class="pill ${done ? 'ok' : 'warn'}">${esc(x.state)}</span></p>
       ${!done && x.kind === 'past' && req ? `<label for="past-${i}">사후 검토 근거</label><textarea id="past-${i}" class="short-note" required></textarea><button data-post-review="${esc(req.request_id)}" data-ver="${req.version}" data-note="past-${i}">사후 검토 기록</button>` : ''}
       <a href="#/payout">지급 요청에서 확인</a></div>`;
   }).join('');
   return `<h2>확인 필요 항목 · 미해결</h2>${section(false) || '<p class="note ok"><b>미해결 확인 항목 0건</b></p>'}<h2>처리 이력(검토 완료)</h2>${section(true) || '<p class="muted">아직 검토 완료 항목이 없습니다.</p>'}`;
 }
-const DISCLAIMER = { B: 'G-011 참고 구조의 가상 그룹이며 실제 G-011 처리 결과가 아님', C: '원자료 G-011과 같은 금액·건수·구조를 가상 상호로 재현한 시연이며, 실제 G-011 처리 결과가 아님' };
+// 코드는 기본 숨김이라 문장이 코드 없이도 읽히게 쓴다(코드는 괄호 보조)
+const DISCLAIMER = { B: `원자료 관련자 그룹${codeNote('(G-011)')}을 참고한 구조의 가상 그룹이며 실제 처리 결과가 아님`, C: `원자료 관련자 그룹${codeNote('(G-011)')}과 같은 금액·건수·구조를 가상 상호로 재현한 시연이며, 실제 처리 결과가 아님` };
 function demoHub() {
   const reqs = loadReqs(), history = reqs.flatMap((r) => r.history);
   const acted = (action) => history.some((h) => h.action === action);
@@ -679,7 +705,8 @@ function demoHub() {
   const group = reqs.filter((r) => r.members.length > 1);
   const groupActed = (action) => group.some((r) => r.history.some((h) => h.action === action));
   const steps = STATE.scenario.id === 'A' ? [
-    ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인 → 회계 자동 인계', acted('handoff'), 'payout'], ['지급 처리 기록', acted('mock_paid'), 'payout'],
+    ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인', acted('team_approve'), 'payout'],
+    ['회계팀 자동 인계', acted('handoff'), 'payout'], ['지급 처리 기록(모의)', acted('mock_paid'), 'payout'],
   ] : [
     ['초기 요청(각각 팀 승인 대상)', reqs.some((r) => r.members.length === 1 && r.history[0]?.to === '작성됨'), 'payout'],
     ['관련자 증빙 접수 기록', STATE.changes.length > 0, ''],
@@ -690,13 +717,14 @@ function demoHub() {
     ['회신(증빙 모두 받음 → 회신 확인)', groupActed('receive_reply'), 'payout'],
     ['내부 검토', groupActed('internal_review'), 'payout'],
     ['사후 검토', (STATE.review_items || []).some((x) => x.kind === 'past' && x.done), ''],
-    ['임원 상신·승인', groupActed('submit_exec') && groupActed('exec_approve'), 'payout'],
-    ['임원 승인 → 회계 자동 인계', groupActed('handoff'), 'payout'], ['지급 처리 기록', groupActed('mock_paid'), 'payout'],
+    ['임원 상신', groupActed('submit_exec'), 'payout'], ['임원 승인', groupActed('exec_approve'), 'payout'],
+    ['회계팀 자동 인계', groupActed('handoff'), 'payout'], ['지급 처리 기록(모의)', groupActed('mock_paid'), 'payout'],
   ].slice(STATE.scenario.id === 'C' ? 3 : 0); // C는 처음부터 관련자로 묶여 있어 초기 요청·증빙 접수·재검토 단계가 없다
   const acct = STATE.accounting || { blocked: [], ready: [], tasks: [] };
-  const unitNames = (u) => (STATE.groups.find((g) => g.group_id === u)?.members || [u]).map(nameOf).join('·');
   const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(unitNames(r.unit_id))} ${codeNote(`${r.request_id} · ${r.unit_id}`)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(nameOf(p.agency_id))} ${codeNote(`${p.agency_id} · ${p.rebate_id}`)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
-  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: '요청 작성 → 팀 승인(회계팀 자동 인계) → 지급 처리 기록', B: '관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인(회계팀 자동 인계)', C: '그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인(회계팀 자동 인계) → 지급 처리 기록' }[STATE.scenario.id]}</p></div>
+  const tail = '회계팀 자동 인계 → 지급 처리 기록(모의)';
+  // 시나리오 이름('C G-011 재현')은 시연을 고르는 이름이라 코드를 숨기지 않는다(data-raw)
+  return `<h1 data-raw>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: `요청 작성 → 팀 승인 → ${tail}`, B: `관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → ${tail}`, C: `그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인 → ${tail}` }[STATE.scenario.id]}</p></div>
     <nav class="filters" aria-label="시연 화면">${[['payout','지급 요청'],['issues','확인 필요'],['cases','소명 요청'],['changes','변경 이력'],['agencies','거래처']].map(([p,l]) => `<a class="btn ghost" href="#/${p}">${l}</a>`).join('')}</nav>
     <h2>진행 단계</h2><ol class="demo-steps">${steps.map(([label, done, page]) => `<li><span class="pill ${done ? 'ok' : 'warn'}">${done ? '기록 있음' : '미완료'}</span> <a href="#/${page}">${label}</a></li>`).join('')}</ol>
     ${STATE.scenario.evidence_change && !STATE.changes.length ? '<button data-scenario-change="1">관련자 증빙 접수 기록</button>' : ''}
@@ -717,10 +745,7 @@ function route(samePage = false) {
   saveDemo();
   if (!st) { setConn('wait'); $('#view').innerHTML = '<p class="muted">자료를 불러오는 중…</p>'; return; }
   selectState(st);
-  if (cpContext !== st.session_id) {
-    say('ai', esc(demo ? `— 시연 ${st.scenario.id} 가상 데이터 기준 —` : '— 업무 작업공간 기준 —'));
-    cpContext = st.session_id;
-  }
+  if (cpContext !== st.session_id) switchChat(st, demo);
   const [page = '', arg = ''] = pagePath().split('/');
   const view = { '': demo ? demoHub : home, agencies: () => agenciesView(LAST_Q), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || (demo ? demoHub : home);
   hideTip(); // 다시 그리면 아이콘이 바뀌므로 열린 용어 설명을 닫는다
@@ -840,19 +865,38 @@ document.addEventListener('input', (e) => {
 // ---------- 코파일럿: 서버가 확정한 사실 + 설명(LLM 또는 규칙). 판정·처리는 하지 않는다 ----------
 function renderAnswer(r, demo = isDemo()) {
   const kindTag = { src: tag('src'), derived: tag('derived'), assume: tag('assume'), mock: tag('mock'), verdict: '<span class="tag neutral">판정·서버 고정</span>' };
-  const head = `<section class="ans-head" aria-label="대상·답변 방식"><h3>대상·답변 방식</h3><span class="muted">대상: ${esc(r.target)}</span> ${r.source === 'llm' ? '<span class="tag derived">AI가 고른 서버 문장</span>' : '<span class="tag src">규칙 기반 답변</span>'}</section>`;
+  const named = (t) => withNames(String(t), STATE); // 판정 사실·대상도 상호를 앞에(코드는 감싸서 기본 숨김)
+  const head = `<section class="ans-head" aria-label="대상·답변 방식"><h3>대상·답변 방식</h3><span class="muted">대상: ${esc(named(r.target))}</span> ${r.source === 'llm' ? '<span class="tag derived">AI가 고른 서버 문장</span>' : '<span class="tag src">규칙 기반 답변</span>'}</section>`;
   const fallback = r.fallback_reason ? `<p class="muted">${esc(r.fallback_reason)}</p>` : '';
-  const facts = r.facts.length ? `<div class="table-scroll" tabindex="0" role="region" aria-label="서버 판정 사실 표, 가로 스크롤"><table class="facts"><caption>서버 판정 사실 <span class="tag neutral">서버 확정</span></caption><tbody>${r.facts.map((f) => `<tr class="${f.kind === 'verdict' ? 'fact-verdict' : ''}"><th scope="row">${esc(f.label)}</th><td>${esc(f.value)} ${kindTag[f.kind] || ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+  const facts = r.facts.length ? `<div class="table-scroll" tabindex="0" role="region" aria-label="서버 판정 사실 표, 가로 스크롤"><table class="facts"><caption>서버 판정 사실 <span class="tag neutral">서버 확정</span></caption><tbody>${r.facts.map((f) => `<tr class="${f.kind === 'verdict' ? 'fact-verdict' : ''}"><th scope="row">${esc(named(f.label))}</th><td>${esc(named(f.value))} ${kindTag[f.kind] || ''}</td></tr>`).join('')}</tbody></table></div>` : '';
   // 서버 안내 문단과 정확히 같은 텍스트만 강조하고, 나머지는 기존 Markdown 표시를 유지한다.
   const explanation = r.answer.split(/\r?\n\s*\r?\n/).map((p) => Object.values(NOTICES).includes(p) ? `<p class="server-notice">${esc(p)}</p>` : renderMarkdown(p)).join('');
   const body = `<section class="ans-body" aria-label="설명"><h3 class="ans-label">설명 ${r.source === 'llm' ? '<span class="tag derived">AI 선택·서버 문장</span>' : '<span class="tag src">규칙</span>'}</h3>${explanation}</section>`;
   const draft = r.intent === 'draft' && r.links.length ? `<pre>${esc(draftLetter(r.target))}</pre>` : '';
   const warn = r.unknown_numbers?.length ? `<div class="note warn ans-warn"><b>확인 필요</b> 설명에 서버 사실로 확인되지 않는 값이 있습니다. 숫자는 위 판정 사실이 기준입니다.<ul>${r.unknown_numbers.map((w) => `<li>${esc(w.type)}: ${esc(w.text)}</li>`).join('')}</ul></div>` : '';
-  const src = r.sources.length ? `<details class="ans-src"><summary>근거·출처 (${r.sources.length})</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+  const src = r.sources.length ? `<details class="ans-src ref" data-ref="source"><summary>근거·출처 (${r.sources.length})</summary><ul>${r.sources.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
   const links = r.links.length ? `<div class="ans-links">${r.links.map((l) => `<a class="btn ghost" href="${esc(contextLink(l.href, demo))}">${esc(l.label)}</a>`).join('')}</div>` : '';
   return `${head}${fallback}${body}<section class="ans-facts" aria-label="서버 판정 사실">${facts}${warn}</section><section class="ans-evidence" aria-label="근거·출처·이동"><h3>근거·출처·이동</h3>${draft}${src}${links}</section>`;
 }
 
+// 업무 작업공간과 시연은 대화를 따로 둔다(UX High): 화면 세션이 바뀌면 지금 대화를 세션별로 보관하고, 바뀐 세션의 대화를 꺼낸다.
+const GREETING = '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 서버 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.';
+const cpLogs = new Map();
+const cpMode = Object.assign(document.createElement('span'), { id: 'cp-mode', className: 'tag neutral' });
+$('#copilot .cp-head strong')?.after(cpMode);
+function switchChat(st, demo) {
+  const log = $('#cp-log');
+  if (cpContext) cpLogs.set(cpContext, [...log.childNodes]);
+  cpContext = st.session_id;
+  const mode = demo ? `시연 ${st.scenario.id} · 가상 데이터` : '업무 작업공간';
+  cpMode.textContent = mode;
+  log.setAttribute('aria-label', `${mode} 대화`);
+  if (cpLogs.has(cpContext)) log.replaceChildren(...cpLogs.get(cpContext));
+  else { log.replaceChildren(); say('ai', esc(`${demo ? `시연 ${st.scenario.id} 가상 데이터로 답하는 새 대화입니다. 업무 작업공간 대화와 섞이지 않습니다.` : '업무 작업공간 대화입니다.'} ${GREETING}`)); }
+  document.dispatchEvent(new CustomEvent('w07:session', { detail: { sid: cpContext, demo, scenario: demo ? st.scenario.id : null } }));
+}
+// 가상 ERP 패널(public/erp.js)과의 연결 고리(계약 §2). 내부 변수는 이것으로만 내보낸다.
+window.W07 = { sid: () => currentSid() || null, demo: () => (isDemo() && DEMO ? { sid: DEMO.sid, scenario: DEMO.scenario } : null) };
 function say(who, html) {
   const div = document.createElement('div');
   div.className = `msg ${who}`;
@@ -878,7 +922,7 @@ async function ask(q) {
     const r = await api('POST', '/api/copilot', { question: q, ...(ctxId ? { agency_id: ctxId } : {}), ...(prevCtx ? { context: prevCtx } : {}) }, { timeout: 30000 });
     // 늦게 온 이전 답이 최신 맥락을 덮지 않게(작업공간별 순서). 서버가 대상을 비우면 기억도 비운다.
     if (mine === askSeq.get(sid) && r.resolved) { if (r.resolved.targets?.length) cpMemory.set(sid, { targets: r.resolved.targets }); else cpMemory.delete(sid); }
-    wait.innerHTML = sid === currentSid() ? renderAnswer(r, demo) : '<p>질문 후 작업공간이 바뀌었습니다. 현재 작업공간에서 다시 질문하세요.</p>';
+    wait.innerHTML = renderAnswer(r, demo); // 질문한 세션의 대화에 붙어 있는 자리라 화면이 바뀌어도 그 대화에만 남는다
   } catch (e) {
     await handleError(e);
     wait.innerHTML = `<p>답변을 불러오지 못했습니다. ${esc(e.reason || e.message)}</p><p class="muted">판정과 업무 처리는 화면에서 그대로 사용할 수 있습니다.</p>`;
@@ -908,7 +952,10 @@ async function startSession(forceNew = false) {
     $('#view').innerHTML = `<h1>작업 자료를 불러오지 못했습니다</h1><p>${esc(e.reason || e.message)}</p><p><button data-retry="1">다시 연결</button></p>`;
   } finally { clearTimeout(slow); }
 }
-say('ai', '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 서버 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.');
+for (const el of [$('#view'), $('#cp-log')]) { // 계약 §3: 다시 그릴 때마다 새로 들어온 글자의 코드를 감싼다
+  wrapRefs(el);
+  new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) wrapRefs(n); else if (n.nodeType === 3 && n.parentElement) wrapRefs(n.parentElement); }).observe(el, { childList: true, subtree: true });
+}
 // 이상 징후·할 일·지급 요청 화면으로 갈 때는 서버 상태를 다시 받아 그린다(자료가 바뀌었는데 예전 경고가 남지 않게)
 setInterval(() => { if (STATE && document.visibilityState === 'visible' && pagePath().split('/')[0] === 'issues' && !busy && !document.querySelector('#view input:focus, #view textarea:focus, #view select:focus')) refresh(); }, 5000);
 addEventListener('hashchange', () => { route(); if (workState) refresh(); });

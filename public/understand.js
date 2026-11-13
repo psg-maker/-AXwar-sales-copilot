@@ -118,13 +118,11 @@ export function understand(question, S, prev = {}, pageAgency = null) {
   return { q, reply: null, carried, note };
 }
 
-// 답변 표시용: 코드 첫 등장에 상호를 붙인다(검증이 끝난 문장에만 적용, 숫자·판정은 그대로)
+// 답변 표시용: 상호를 앞에, 코드는 뒤 괄호에 붙인다(검증이 끝난 문장에만 적용, 숫자·판정은 그대로).
+// 코드는 화면에서 기본으로 숨기므로(계약 docs/CONTRACT_ERP_SPLIT.md §3) 등장할 때마다 상호를 붙인다. 이미 괄호 안의 코드는 그대로 둔다.
 export function withNames(text, S) {
-  const seen = new Set();
   return text.replace(/(?<![A-Za-z0-9(-])([DT]-\d{3}|G-\d{3})(?!\d)(?!\s*같은)/g, (id) => {
-    if (seen.has(id)) return id;
-    seen.add(id);
-    if (id.startsWith('G-')) { const g = S.groups.find((x) => x.group_id === id); return g ? `${id}(${g.members.map((m) => nameOf(S, m)).join('·')})` : id; }
+    if (id.startsWith('G-')) { const g = S.groups.find((x) => x.group_id === id); return g ? `${g.members.map((m) => nameOf(S, m)).join('·')}(${id})` : id; }
     const n = nameOf(S, id);
     return n === id ? id : `${n}(${id})`;
   });

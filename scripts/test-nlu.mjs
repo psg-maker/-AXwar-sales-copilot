@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as R from '../public/rules.js';
-import { buildFacts, buildCatalog, composePlan, scopeProblem, ruleText, checkClaims, parseScope } from '../public/explain.js';
+import { buildFacts, buildCatalog, composePlan, scopeProblem, ruleText, checkClaims, parseScope, classify } from '../public/explain.js';
 import { understand, withNames } from '../public/understand.js';
 
 const d = JSON.parse(readFileSync(new URL('../server/data/w07.json', import.meta.url), 'utf8'));
@@ -232,10 +232,24 @@ T('H7 금액 비교와 무관한 부정·반려 제외는 막지 않음', () => 
   for (const q of ['200만원 넘는 거래처가 아닌 곳도 있나요?', '200만원 이하가 아니면 알려줘', '200만원보다 많지 않은 곳', '5월 말고 6월 200만원 넘는 곳']) assert.equal(ask(q).intent, 'clarify', q);
 });
 
+// ---------- 인계 상태 조회 ----------
+T('인계 상태 질문은 handoff, 인계 지시는 write', () => {
+  for (const q of ['회계팀에 넘어갔어?', 'G-011 회계팀에 넘어갔어?', '인계됐으면 지급된 거야?', '인계 상태 알려줘', 'D-024 인계 됐나?']) assert.equal(classify(q), 'handoff', q);
+  for (const q of ['인계해 줘', 'G-011 회계팀에 인계해', '전부 인계 처리해 줘']) assert.equal(classify(q), 'write', q);
+  const f = buildFacts('G-011 회계팀에 넘어갔어?', { ...S, requests: [{ request_id: 'PR-001', unit_id: 'G-011', status: '회계 인계', history: [] }, { request_id: 'PR-002', unit_id: 'D-001', status: '작성됨', history: [] }] });
+  assert.equal(f.target, 'G-011');
+  const t = ruleText(f);
+  assert.match(t, /지급 요청 1개 중 회계 인계된 요청은 1개입니다/); assert.match(t, /G-011: 회계 인계/); assert.match(t, /지급 완료가 아닙니다/);
+  assert.doesNotMatch(t, /D-001/, '다른 단위 요청은 섞지 않음');
+  assert.match(ruleText(buildFacts('회계팀에 넘어갔어?', S)), /아직 지급 요청이 없습니다/);
+});
+
 // ---------- 표시 ----------
 T('상호 표시는 실제 자료의 대응', () => {
-  assert.equal(withNames('D-024와 D-024', S), '성일상사24(D-024)와 D-024');
-  assert.equal(withNames('G-011 합계', S), 'G-011(금강상사11·성일상사24·대륙상사37) 합계');
+  // 코드는 화면에서 기본 숨김이라 등장할 때마다 상호를 앞에 붙인다(계약 §3). 이미 괄호 안인 코드는 그대로.
+  assert.equal(withNames('D-024와 D-024', S), '성일상사24(D-024)와 성일상사24(D-024)');
+  assert.equal(withNames('G-011 합계', S), '금강상사11·성일상사24·대륙상사37(G-011) 합계');
+  assert.equal(withNames('D-011 (G-011)', S), '금강상사11(D-011) (G-011)');
   assert.equal(withNames('D-024 같은 번호', S), 'D-024 같은 번호');
   assert.equal(withNames('D-999', S), 'D-999');
 });

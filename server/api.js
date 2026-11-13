@@ -105,6 +105,16 @@ export async function handleApi(req, res, pathname) {
       return send(res, 200, { ok: true, state });
     }
 
+    // 가상 ERP 수신함(계약 docs/CONTRACT_ERP_SPLIT.md §1): 시연 세션의 회계 인계 이후 요청만 읽는다. 쓰기 없음.
+    if (m === 'GET' && pathname === '/api/accounting/inbox') {
+      const out = await tx(async (c) => {
+        const ses = await W.lockSession(c, sid);
+        if (!ses.scenario) throw new HttpError(409, 'DEMO_ONLY', '가상 ERP 수신함은 시연 세션에서만 볼 수 있습니다.');
+        return W.inbox(await W.compute(c, sid));
+      });
+      return send(res, 200, { ok: true, session_id: sid, server_time: new Date().toISOString(), ...out });
+    }
+
     if (m === 'POST' && pathname === '/api/requests') {
       const body = await readJson(req);
       allowOnly(body, ['unit_ids', 'bulk']);
@@ -190,8 +200,8 @@ export async function handleApi(req, res, pathname) {
         const problem = scopeProblem(q2, s, { agency_id: ctxId }, f.intent);
         // 답한 조회 결과만 다음 질문이 이어받는다(0곳이면 비움). 기간 미확정 등으로 답을 보류했으면 기억을 바꾸지 않는다.
         if (f.intent === 'filter' && !problem) resolved.targets = (f.hit_members || []).slice(0, 10);
-        // 처리 요청(write)·요청서(draft)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
-        let ok = llmConfigured() && !['write', 'draft'].includes(f.intent);
+        // 처리 요청(write)·요청서(draft)·인계 상태(handoff)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
+        let ok = llmConfigured() && !['write', 'draft', 'handoff'].includes(f.intent);
         if (ok) {
           // 한도: 작업공간당 하루 20회(A/B 시연 하위 세션은 부모 작업공간과 합산), 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
           // 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다(한 사람이 전체 한도를 소진해 다른 사용자를 막지 않게).

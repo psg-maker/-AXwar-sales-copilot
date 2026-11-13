@@ -108,6 +108,25 @@ function accountingView(requests) {
   };
 }
 
+// 가상 ERP 수신함: 회계 인계 이후 요청을 최근 인계 순으로. 상호는 '(가상)' 같은 괄호 꼬리표를 뺀다.
+export function inbox(s) {
+  const name = (id) => s.agencies.find((a) => a.agency_id === id)?.agency_name || id;
+  const items = s.requests.filter((r) => POST_HANDOFF.includes(r.status)).map((r) => {
+    const i = r.history.findLastIndex((h) => h.action === 'handoff');
+    const prev = r.history[i - 1];
+    return {
+      request_id: r.request_id, unit_id: r.unit_id,
+      unit_name: r.members.map((id) => name(id).replace(/\s*\(.*\)\s*$/, '')).join('·'),
+      members: r.members.map((id) => ({ agency_id: id, name: name(id) })),
+      total_krw: r.total_krw, required: r.required, status: r.status,
+      handed_off_at: r.history[i]?.at || null,
+      approved_action: ['team_approve', 'exec_approve'].includes(prev?.action) && r.history[i].note?.includes('자동 인계') ? prev.action : null, // 수동 인계는 null
+      payees: (r.payees || []).map((p) => ({ ...p, amount_krw: Number(p.amount_krw), name: name(p.agency_id) })),
+    };
+  }).sort((a, b) => String(b.handed_off_at).localeCompare(String(a.handed_off_at)));
+  return { scenario: s.scenario, count: items.length, items };
+}
+
 export async function lockSession(c, sid) {
   const r = await c.query('SELECT session_id, scenario, parent_id, ended_at FROM sessions WHERE session_id = $1 FOR UPDATE', [sid]);
   if (!r.rowCount) throw new HttpError(401, 'NO_SESSION', '작업공간을 찾을 수 없습니다. 새로 시작합니다.');

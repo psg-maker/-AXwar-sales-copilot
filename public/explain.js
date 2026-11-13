@@ -1,4 +1,5 @@
 import { dataQuality, blockingFor, warningsFor, amountOf } from './quality.js';
+import { POST_HANDOFF } from './rules.js';
 // 코파일럿 설명 재료. 질문 의도를 고르고, 서버가 확정한 판정(rules.js 결과)에서 '사실'과 '판정 문장'을 만든다.
 // 계산·판정 규칙은 rules.js만 정한다. 여기서는 그 결과를 읽어 표시용 파생값(차액·비율·평균·단위 환산)만 계산한다.
 // 서버·브라우저 공용, DOM 접근 없음.
@@ -64,6 +65,8 @@ export function amountCond(q) {
 export function classify(q) {
   if (WRITE.test(q) && (IMPERATIVE.test(q) || !ASKING.test(q))) return 'write'; // '어떻게 처리해야 해?'·'처리해도 되는 건 몇 건'은 질문, '…해야 해? 처리해 줘'는 처리 요청
   if (/소명.*(요청서|작성|초안)|요청서/.test(q)) return 'draft';
+  // 인계 상태 조회('회계팀에 넘어갔어?', 'G-011 인계됐어?'). '인계해 줘'는 위에서 처리 요청으로 걸린다.
+  if (/회계\s*(팀|쪽)?\s*(에|으로|로)?\s*(넘어|넘겼|넘긴|갔|인계|수신)|인계\s*(됐|되었|된|됨|상태|여부|했|한|완료)|인계\s*(는|가)?\s*(됐|되었|안\s*됐)/.test(q)) return 'handoff';
   if (/시연|새로\s*(발생|생긴)|중복\s*의심|입금\s*예정|DR-\d+/.test(q) || (/남은\s*확인\s*요청|어떤\s*부서|부서의?\s*확인|증빙이?\s*부족하면/.test(q) && !/지급\s*대상|승인권한|소명|임원|관련/.test(q))) return 'demo'; // 시연 문맥에만
   if (isFilterQ(q)) return 'filter';
   if (/소명|정리|부족|증빙/.test(q)) return 'explain_needed';
@@ -108,6 +111,17 @@ export function buildFacts(q, S, ctx = {}) {
   if (intent === 'write') {
     out.facts.push({ id: 'F1', label: '요청한 처리', value: '실행하지 않음(코파일럿은 설명만 합니다)', kind: 'mock', meta: { type: 'text' } });
     out.links.push({ href: '#/payout', label: '지급 요청 화면에서 담당자가 처리' });
+  } else if (intent === 'handoff') {
+    // 지급 요청의 처리 상태(시연·업무 작업공간의 모의 처리 기록). 금액·판정은 만들지 않는다.
+    const unit = gid || (agency ? groupOf.get(agency.agency_id)?.group_id || agency.agency_id : null);
+    const reqs = (S.requests || []).filter((r) => r.status !== '취소' && (!unit || r.unit_id === unit));
+    const handed = reqs.filter((r) => POST_HANDOFF.includes(r.status));
+    out.target = unit || '전체 지급 요청';
+    fact('지급 요청 수', `${reqs.length}개`, 'mock', { type: 'count', num: reqs.length, ...(unit ? {} : { scope: 'all' }) });
+    fact('회계 인계된 요청 수', `${handed.length}개`, 'mock', { type: 'count', num: handed.length, ...(unit ? {} : { scope: 'all' }) });
+    for (const r of reqs.slice(0, 8)) fact(`${r.unit_id} 요청 상태`, POST_HANDOFF.includes(r.status) ? r.status : `${r.status}(회계 인계 전)`, 'mock', { type: 'text' });
+    verdict('회계 인계는 회계팀 수신함에 등록됐다는 뜻이며 지급 완료가 아닙니다. 지급 처리 결과는 회계팀이 따로 기록합니다.', { scope: 'all' });
+    out.links.push({ href: '#/payout', label: '지급 요청 화면에서 상태 보기' });
   } else if (intent === 'draft') {
     out.target = agency ? agency.agency_id : '거래처 미지정';
     if (agency) out.links.push({ href: `#/draft/${agency.agency_id}`, label: `${agency.agency_id} 소명 요청서 편집·저장` });
@@ -367,6 +381,10 @@ export function ruleText(f) {
       const own = v('대표자 등록 거래처'), groups = f.facts.filter((x) => / 구성$/.test(x.label)).map((x) => `${x.label.replace(/ 구성$/, '')}: ${x.value}`);
       return [own ? `${f.target}의 등록 거래처는 ${own}(${v('대표자 등록 거래처 수')})입니다.` : `관련자 그룹은 ${v('관련자 그룹 수')}입니다.`, own && groups.length ? `관련자 그룹 ${groups.join(', ')}` : '', ...verdicts].filter(Boolean).join('\n\n');
     }
+    case 'handoff': {
+      const states = f.facts.filter((x) => / 요청 상태$/.test(x.label)).map((x) => `${x.label.replace(/ 요청 상태$/, '')}: ${x.value}`);
+      return [states.length ? `지급 요청 ${v('지급 요청 수')} 중 회계 인계된 요청은 ${v('회계 인계된 요청 수')}입니다.` : '아직 지급 요청이 없습니다.', ...states, ...verdicts].join('\n\n');
+    }
     case 'filter': return [`${f.target}인 거래처·그룹은 ${v('조건에 맞는 거래처·그룹 수')}입니다.`, ...verdicts].join('\n\n');
     case 'mismatch': return [`승인권한 불일치 의심은 ${v('승인권한 불일치 의심')}입니다.`, ...verdicts].join('\n\n');
     case 'why': return [v('관련자 그룹')?.startsWith('없음') ? '관련자 그룹이 없어 단독으로 판단합니다.' : `${f.target}는 관련자 그룹 ${v('관련자 그룹')}에 속합니다.`, ...verdicts].join('\n\n');
@@ -382,7 +400,7 @@ export function ruleText(f) {
 // AI는 자유 문장을 쓰지 않는다. 서버가 사실마다 완성 문장(S#)과 다음 행동(A#)을 만들고,
 // AI는 질문에 맞는 문장 번호·순서·행동만 고른다. 서버가 대상·기간·판정 포함을 검사한 뒤 조립한다.
 const ID_ANY = /\b(?:AR-D|PR|DP|RB|CH|CS|TR|TD|D|T|G)-\d+(?:-\d+)*\b/g;
-const TOPICS = { demo: '시연 이상 징후·확인 요청', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교', filter: '금액 조건 조회' };
+const TOPICS = { handoff: '회계 인계 상태', demo: '시연 이상 징후·확인 요청', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교', filter: '금액 조건 조회' };
 export const NOTICES = {
   N1: '질문하신 내용 중 일부(예: 지난달 비교, 미래 예측)는 제공된 자료에 없어 답하지 않았습니다.',
   N2: '이 내용은 확인이 필요한 정황이며, 부정으로 확정된 것은 아닙니다.',
@@ -474,7 +492,7 @@ export function parseScope(q, S, ctx = {}) {
 
 // 규칙 답변에도 같은 범위 검사를 적용한다: 서버가 확정할 수 없는 대상·기간이면 금액·판정을 내보내지 않는다.
 export function scopeProblem(q, S, ctx = {}, intent = classify(q)) {
-  if (['write', 'draft', 'unknown'].includes(intent)) return null;
+  if (['write', 'draft', 'unknown', 'handoff'].includes(intent)) return null;
   const sc = parseScope(q, S, ctx);
   const qb = blockingFor(dataQuality(S.agencies, S.rebates || S.source?.rebates || [], S.source?.deposits || S.deposits || []), sc.scope.length ? sc.scope : null, sc.months);
   if (qb.length) return `자료 품질 문제로 이 대상의 금액·판정을 보류합니다. ${qb.map((x) => x.text).join(' ')} 원본 자료를 확인해 주세요.`;

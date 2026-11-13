@@ -219,6 +219,14 @@ try {
   const rc = req(st, 'PR-001');
   assert.deepEqual([rc.status, rc.required, rc.total_krw], ['소명 대기', '영업임원', 3888097]);
   assert.equal(st.accounting.tasks.length, 0, '승인 전 회계 인계 0건');
+  // 가상 ERP 수신함 API(계약 §1): 시연 세션만, 읽기 전용, no-store
+  const inbox = (sid) => call('GET', '/api/accounting/inbox', { sid });
+  const ib0 = await ok(inbox(cs));
+  assert.deepEqual([ib0.count, ib0.items.length, ib0.scenario, ib0.session_id], [0, 0, 'C', cs], '승인 전 수신함 0건');
+  assert.equal((await fetch(`${BASE}/api/accounting/inbox`, { headers: { 'x-session-id': cs } })).headers.get('cache-control'), 'no-store');
+  const ibMain = await inbox(main);
+  assert.deepEqual([ibMain.status, ibMain.json.error], [409, 'DEMO_ONLY'], '업무 작업공간은 수신함 없음');
+  assert.equal((await inbox(undefined)).status, 401);
   assert.equal((await act(cs, 'PR-001', 'exec_approve')).status, 409, '소명 미비 → 승인·인계 차단');
   for (const e of rc.evidence) await ok(evidence(cs, 'PR-001', e.id, '받음'));
   await ok(act(cs, 'PR-001', 'receive_reply', { note: '모의 회신' }));
@@ -229,6 +237,13 @@ try {
   assert.deepEqual(both.map((x) => x.status).sort(), [200, 409], '동시 승인 2회 → 1회만 성공');
   st = await state(cs);
   assert.equal(st.accounting.tasks.length, 1, '임원 승인 후 별도 조작 없이 인계 1건');
+  const ib1 = await ok(inbox(cs));
+  assert.equal(ib1.count, 1, '임원 승인 후 수신함 1건');
+  const it = ib1.items[0];
+  assert.deepEqual([it.request_id, it.unit_id, it.unit_name, it.total_krw, it.required, it.status, it.approved_action], ['PR-001', 'G-011', '한결상사·두리상사·미르상사', 3888097, '영업임원', '회계 인계', 'exec_approve']);
+  assert.ok(!Number.isNaN(Date.parse(it.handed_off_at)));
+  assert.deepEqual(it.members.map((m) => m.name), ['한결상사(가상)', '두리상사(가상)', '미르상사(가상)']);
+  assert.deepEqual(it.payees.map((x) => [x.name, x.amount_krw]), [['한결상사(가상)', 1373515], ['두리상사(가상)', 1189046], ['미르상사(가상)', 1325536]]);
   assert.deepEqual(st.accounting.tasks[0].payees.map((x) => [x.agency_id, Number(x.amount_krw)]), [['D-011', 1373515], ['D-024', 1189046], ['D-037', 1325536]]);
   {
     const c = new pg.Client({ connectionString: DB }); await c.connect();
@@ -242,7 +257,13 @@ try {
   assert.match(cpC.answer, /한결상사/); assert.doesNotMatch(JSON.stringify(cpC), /금강상사|성일상사|대륙상사|박상현/, 'C 코파일럿에 원본 상호 없음');
   const cpM = await ok(call('POST', '/api/copilot', { sid: main, body: { question: 'G-011 6월 합계 얼마야?' } }));
   assert.doesNotMatch(JSON.stringify(cpM), /한결상사|두리상사|미르상사|윤가온/, '업무 작업공간 코파일럿에 C 상호 없음');
+  // 인계 상태 질문: 규칙 답변(LLM 없음), 상태는 서버 요청 기록, 인계 ≠ 지급
+  const cpH = await ok(call('POST', '/api/copilot', { sid: cs, body: { question: 'G-011 회계팀에 넘어갔어?' } }));
+  assert.equal(cpH.intent, 'handoff'); assert.equal(cpH.source, 'rules');
+  assert.match(cpH.answer, /회계 인계된 요청은 1개/); assert.match(cpH.answer, /지급 처리 기록\(모의\)/); assert.match(cpH.answer, /지급 완료가 아닙니다/);
+  assert.equal((await ok(inbox(cs))).items[0].status, '지급 처리 기록(모의)', '수신함 상태도 갱신');
   await ok(call('POST', '/api/demo-session/end', { sid: cs, body: {} }));
+  assert.equal((await inbox(cs)).status, 410, '종료된 시연 수신함 거부');
 
   // 격리: 다른 업무 작업공간은 B 상태를 보지 못하고, 업무 작업공간·원자료는 불변
   const other = (await ok(call('POST', '/api/session', { body: {} }))).state;
