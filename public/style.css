@@ -14,6 +14,26 @@ a { color: var(--accent); }
 
 .top { display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .layout { display: grid; grid-template-columns: 192px minmax(0, 1fr); flex: 1; min-height: 0; }
+.workspace { display: contents; }
+.mobile-tabs { display: none; }
+html:not([data-refs="on"]) .ref { display: none !important; }
+#refs-toggle { position: fixed; left: 16px; bottom: 16px; z-index: 29; background: var(--panel); color: var(--accent); }
+body.demo-mode #refs-toggle { position: static; }
+.demo-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.erp { min-width: 0; overflow: auto; background: var(--panel); }
+.erp-head { padding: 16px; border-bottom: 1px solid var(--line); }
+.erp-head h2 { margin: 0; font-size: 20px; }
+.erp-note { margin: 12px; }
+.erp-nav { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px; border-bottom: 1px solid var(--line); }
+.erp-nav button { min-height: 44px; }
+.erp-nav button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.erp-content { padding: 16px; }
+.erp-item { margin: 10px 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.erp-item h3 { margin: 0 0 8px; font-size: 17px; }
+.erp-item p { margin: 4px 0; }
+.erp-table-wrap { overflow-x: auto; }
+.erp table { min-width: 520px; }
+.erp-badge { display: inline-block; min-width: 1.5em; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; text-align: center; font-size: 12px; }
 body.cp-closed .copilot { display: none; }
 .side { overflow-y: auto; min-height: 0; padding: 16px 12px; border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
 .side a { padding: 8px 10px; border-radius: 6px; text-decoration: none; color: var(--ink); }
@@ -88,9 +108,9 @@ textarea { width: 100%; min-height: 220px; }
 .msg.me { align-self: flex-end; background: #e8effb; max-width: 85%; }
 .msg ul { margin: 6px 0; padding-left: 18px; }
 .msg pre { white-space: pre-wrap; font: inherit; background: #fff; border: 1px solid var(--line); padding: 8px; border-radius: 6px; }
-.cp-chips { flex-shrink: 0; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); scrollbar-width: thin; }
+.cp-chips { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-top: 1px solid var(--line); }
 .cp-chips button { flex: 0 0 auto; text-align: left; white-space: nowrap; }
-.cp-chips button { background: #fff; color: var(--accent); font-size: 13px; padding: 4px 10px; min-height: 30px; border-radius: 999px; }
+.cp-chips button { background: #fff; color: var(--accent); font-size: 14px; padding: 8px 10px; min-height: 44px; border-radius: 999px; }
 .cp-form { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
 .cp-form input { flex: 1; min-width: 0; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; }
 
@@ -108,6 +128,28 @@ textarea { width: 100%; min-height: 220px; }
   main { overflow: visible; }
   body { height: auto; }
   .layout { flex: none; }
+}
+
+@media (min-width: 900px) {
+  body.erp-split { height: 100dvh; overflow: hidden; }
+  body.erp-split .workspace { display: grid; grid-template-columns: minmax(0, 60%) minmax(380px, 40%); flex: 1; min-height: 0; }
+  body.erp-split .layout { min-height: 0; overflow: auto; }
+  body.erp-split .erp { border-left: 1px solid var(--line); }
+  body.erp-split #cp-toggle { display: none; }
+}
+@media (min-width: 900px) and (max-width: 1099px) {
+  body.erp-split .workspace { grid-template-columns: minmax(0, 1fr) minmax(380px, 40%); }
+}
+@media (max-width: 899px) {
+  body.erp-split .mobile-tabs { display: flex; gap: 4px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .mobile-tabs button { min-height: 44px; }
+  .mobile-tabs [aria-selected="true"] { background: var(--mock); border-color: var(--mock); }
+  body.erp-tab .layout { display: none; }
+  body:not(.erp-tab) .erp { display: none; }
+  body.erp-split .workspace { display: block; min-height: 0; flex: 1; overflow: auto; }
+  body.erp-split .erp { min-height: 100%; }
+  body.erp-split .layout { height: auto; }
+  #refs-toggle { bottom: 68px; left: 12px; }
 }
 .facts { width: 100%; font-size: 13px; margin: 8px 0; table-layout: fixed; border-radius: 6px; }
 .facts caption { text-align: left; font-weight: 600; padding: 4px 0 6px; }

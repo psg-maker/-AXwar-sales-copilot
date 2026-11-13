@@ -12,8 +12,13 @@
       <span class="muted">Corevia Cosmetics · 대리점 <button type="button" class="term-tip" data-term="판매장려금">판매장려금</button> · 기준일 2026-07-01 <span class="tag assume" title="가상기업 기준일. 실제 오늘 날짜가 아닙니다.">가정</span></span>
       <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
     </header>
-    <div id="demo-banner" class="demo-banner" hidden><span><strong id="demo-banner-text"></strong> <span class="tag mock demo-badge">시연 세션 · 원자료 미변경</span></span><button type="button" class="ghost" data-end-demo="1">시연 종료</button></div>
-    <div class="layout">
+    <div id="demo-banner" class="demo-banner" hidden><span><strong id="demo-banner-text"></strong> <span class="tag mock demo-badge">시연 세션 · 원자료 미변경</span></span><span class="demo-controls"><button type="button" id="erp-open" aria-controls="erp-panel" aria-expanded="false">회계팀 ERP 열기 <span id="erp-badge" aria-live="polite"></span></button><button type="button" class="ghost" data-end-demo="1">시연 종료</button></span></div>
+    <div class="mobile-tabs" role="tablist" aria-label="작업공간" hidden>
+      <button type="button" id="sales-tab" role="tab" aria-controls="sales-panel" aria-selected="true" tabindex="0">영업지원</button>
+      <button type="button" id="erp-tab" role="tab" aria-controls="erp-panel" aria-selected="false" tabindex="-1">회계팀 ERP <span id="erp-tab-badge" aria-live="polite"></span></button>
+    </div>
+    <div class="workspace">
+    <div class="layout" id="sales-panel" role="tabpanel" aria-labelledby="sales-tab">
       <nav class="side" aria-label="메뉴">
         <a href="#/">이번 달 할 일</a>
         <a href="#/agencies">거래처·지급 관리</a>
@@ -53,7 +58,10 @@
         </form>
       </aside>
     </div>
+    <aside id="erp-panel" class="erp" aria-label="가상 ERP · 회계팀" hidden></aside>
+    </div>
     <button type="button" id="cp-toggle" aria-controls="copilot" aria-expanded="false">AI 코파일럿</button>
+    <button type="button" id="refs-toggle" aria-pressed="false">근거·코드 보기</button>
     <dialog id="user-guide" aria-labelledby="guide-title">
       <div class="guide-head"><h1 id="guide-title" tabindex="-1">사용 가이드</h1><button type="button" id="close-guide" class="ghost">닫기</button></div>
       <h2>① 어디서 시작하나요</h2><p>‘이번 달 할 일’에서 시작하세요. 기준일을 2026-07-01로 가정하고, 6월 귀속분 중 지급 대기 건을 확인합니다.</p>
@@ -66,5 +74,6 @@
       <h2>⑧ 업무 작업공간과 시연 구분</h2><p>시연은 가상 데이터로 별도 진행합니다. 종료하면 다시 열 수 없으며 시연 시작 버튼으로 새로 시작해야 합니다. 업무 작업공간 기록은 바뀌지 않습니다.</p>
     </dialog>
     <script type="module" src="app.js"></script>
+    <script type="module" src="erp.js"></script>
   </body>
 </html>
