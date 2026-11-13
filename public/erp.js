@@ -59,8 +59,11 @@ function render(items) {
   $('#erp-content').innerHTML = items.length ? items.map((x) => `<article class="erp-item" data-id="${esc(x.request_id)}"><h3>${x.received_at ? '' : '<span class="erp-new">수신 대기</span> '}${esc(x.unit_name)} <span class="ref" data-ref="code">${esc(x.unit_id)}</span></h3>
     <p><b>합산액</b> ${money(x.total_krw)} · <b>필요 승인</b> ${esc(x.required)}</p><p><b>상태</b> ${esc(x.status)} · <b>ERP ${esc(x.receipt_status)}</b> ${x.received_at ? `· <b>수신 시각</b> ${esc(String(x.received_at).replace('T', ' ').slice(0, 16))}` : ''} · <b>인계 시각</b> ${esc(String(x.handed_off_at).replace('T', ' ').slice(0, 16))}</p>
     ${x.stale_reason ? '<p class="note warn">판정 변경으로 수신 불가 · 영업지원팀 재요청 필요</p>' : ''}
+    ${x.account_recheck ? '<p class="note warn">인계 뒤 정산계좌 정황 발생으로 수신 불가 · 회계 반려 후 재확인 필요</p>' : ''}
+    ${x.review_open ? '<p class="note warn">소명·사후 검토 미해결로 수신 불가 · 영업지원팀 처리 필요</p>' : ''}
+    ${x.account_check_note ? `<p><b>인계 전 계좌 확인</b> ${esc(x.account_check_note)}</p>` : ''}
     ${x.can_receive ? `<p><button type="button" data-receive="${esc(x.request_id)}">ERP 수신 완료 기록</button></p>` : ''}
-    <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th class="ref" data-ref="code">장려금</th><th class="num">금액</th><th>계좌</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td class="ref" data-ref="code">${esc(p.rebate_id)}</td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 건이 없습니다</p>';
+    <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th class="ref" data-ref="code">장려금</th><th class="num">금액</th><th>지급 예정 계좌(요청 당시 등록 정산계좌)</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td class="ref" data-ref="code">${esc(p.rebate_id)}</td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 건이 없습니다</p>';
 }
 async function poll() {
   if (busy || stopped || (!visible() && panel.hidden) || !session || !window.W07) return;

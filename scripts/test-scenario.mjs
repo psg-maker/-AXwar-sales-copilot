@@ -84,6 +84,7 @@ try {
   st = await goodAct(a, req.request_id, 'submit_exec');
   st = await goodAct(a, req.request_id, 'exec_approve');
   assert.equal(st.requests.find((r) => r.request_id === req.request_id).status, '회계 인계', '임원 승인과 함께 회계팀 자동 인계');
+  { const it = (await ok('GET', '/api/accounting/inbox', a)).items.find((x) => x.request_id === req.request_id); assert.deepEqual([it.can_receive, it.review_open], [false, true], '수신함 표시도 수신 API와 같은 조건'); }
   assert.equal((await call('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).status, 409, '사후 검토 전 ERP 차단');
   st = (await ok('POST', `/api/requests/${req.request_id}/post-review`, a, { note: '과거 승인 사유 검토' })).state;
   st = (await ok('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).state;
@@ -164,9 +165,9 @@ try {
   st = await goodAct(retry, 'PR-001', 'reprocess', '최신 승인 재요청');
   assert.equal(st.requests[0].status, '재검토 필요');
   assert.deepEqual(st.requests[0].history.slice(-2).map((h) => h.action), ['reprocess', 'flag_recheck']);
-  // 확장: 조건부 자동 인계. 최근 30일 내 정산계좌 변경이 있으면 승인 후 '승인'에서 회계 확인 대기, 확인 내용을 넣어야 인계.
+  // 확장: 조건부 자동 인계. 최근 30일 내 정산계좌 변경·계좌 공유 정황이 있으면 승인 후 '승인'에 머무는 계좌 확인 대기, 근거를 건별로 넣어야 인계.
   const hold = (await ok('POST', '/api/session', null, {})).state.session_id;
-  const acct = (id, d) => ok('POST', '/api/changes', hold, { agency_id: id, field: 'bank_account_no', new_value: `시험 999-00-${id.slice(2)}`, effective_date: d, changed_by: '영업지원팀', reason: '시험용 계좌 변경' });
+  const acct = (id, d) => ok('POST', '/api/changes', hold, { agency_id: id, field: 'bank_account_no', new_value: `시험 999-${d.slice(5, 7)}${d.slice(8)}-${id.slice(2)}`, effective_date: d, changed_by: '영업지원팀', reason: '시험용 계좌 변경' });
   await acct('D-002', '2026-06-20'); await acct('D-004', '2026-01-02');
   st = (await ok('POST', '/api/requests', hold, { unit_ids: ['D-002', 'D-004'] })).state;
   assert.deepEqual(st.requests.map((r) => r.status), ['작성됨', '작성됨']);
@@ -174,18 +175,37 @@ try {
   let held = st.requests.find((r) => r.request_id === 'PR-001');
   assert.equal(held.status, '승인', '최근 계좌 변경 → 자동 인계 보류');
   assert.ok(held.handoff_hold.some((h) => h.includes('정산계좌 변경')));
-  assert.ok(held.history.at(-1).note.includes("회계 확인 대기(자동 인계 보류)"));
-  assert.equal(held.allowed_actions.find((a) => a.action === 'handoff').note_required, '수취계좌 확인 내용');
-  assert.equal((await act(hold, 'PR-001', 'handoff')).status, 409, '확인 내용 없이 인계 불가');
-  assert.equal((await call('POST', '/api/requests/batch', hold, { action: 'handoff', request_ids: ['PR-001'] })).status, 409, '일괄 인계로 우회 불가');
+  assert.ok(held.history.at(-1).note.includes('계좌 확인 대기(자동 인계 보류)'));
+  assert.equal(held.allowed_actions.find((a) => a.action === 'handoff').note_required, '계좌 확인 근거(영업지원팀)');
+  assert.equal((await act(hold, 'PR-001', 'handoff')).status, 409, '근거 없이 인계 불가');
+  assert.equal((await act(hold, 'PR-001', 'handoff', '   ')).status, 409, '공백 근거 불가');
+  for (const note of [undefined, '한 메모로 일괄 확인']) assert.equal((await call('POST', '/api/requests/batch', hold, { action: 'handoff', request_ids: ['PR-001'], note })).status, 409, '일괄 인계(공통 메모 포함)로 우회 불가');
   st = await goodAct(hold, 'PR-001', 'handoff', '예금주 통장 사본으로 변경 계좌 확인');
   held = st.requests.find((r) => r.request_id === 'PR-001');
-  assert.equal(held.status, '회계 인계'); assert.match(held.history.at(-1).note, /^회계 확인 후 인계: 예금주/);
-  assert.equal((await ok('GET', '/api/accounting/inbox', hold)).items.find((x) => x.request_id === 'PR-001').approved_action, null, '수동 인계');
+  assert.equal(held.status, '회계 인계'); assert.match(held.history.at(-1).note, /^계좌 확인 후 인계\(영업지원팀\): 예금주/);
+  assert.ok(held.account_check.holds.some((h) => h.includes('정산계좌 변경'))); assert.equal(held.account_recheck.length, 0);
+  let item = (await ok('GET', '/api/accounting/inbox', hold)).items.find((x) => x.request_id === 'PR-001');
+  assert.equal(item.approved_action, null, '수동 인계'); assert.equal(item.can_receive, true); assert.match(item.account_check_note, /예금주/);
+  assert.equal((await act(hold, 'PR-001', 'handoff', '재인계')).status, 409, '중복 인계 불가');
+  // 인계 뒤 계좌 변경: 이전 확인 메모로 덮지 못함 → ERP 수신 차단 → 회계 반려 → 재승인(다시 보류) → 새 근거 → 수신
+  await acct('D-002', '2026-06-25');
+  item = (await ok('GET', '/api/accounting/inbox', hold)).items.find((x) => x.request_id === 'PR-001');
+  assert.deepEqual([item.can_receive, item.account_recheck], [false, true]);
+  assert.equal((await call('POST', '/api/accounting/inbox/PR-001/receive', hold, {})).status, 409, '인계 뒤 계좌 변경 → 수신 차단');
+  await goodAct(hold, 'PR-001', 'acct_reject', '인계 뒤 정산계좌 변경');
+  st = await goodAct(hold, 'PR-001', 'team_approve');
+  held = st.requests.find((r) => r.request_id === 'PR-001');
+  assert.equal(held.status, '승인', '재승인도 다시 계좌 확인 대기');
+  assert.ok(held.handoff_hold.some((h) => h.includes('현재 등록계좌')));
+  st = await goodAct(hold, 'PR-001', 'handoff', '바뀐 계좌 통장 사본 재확인');
   st = (await ok('POST', '/api/accounting/inbox/PR-001/receive', hold, {})).state;
   assert.equal(st.requests.find((r) => r.request_id === 'PR-001').erp_receipt.status, '수신 완료');
   st = await goodAct(hold, 'PR-002', 'team_approve');
   assert.equal(st.requests.find((r) => r.request_id === 'PR-002').status, '회계 인계', '30일 넘은 계좌 변경은 자동 인계');
+  assert.equal(st.requests.find((r) => r.request_id === 'PR-002').account_check, null);
+  // 자동 인계 뒤 계좌 변경도 수신·지급 기록 차단
+  await acct('D-004', '2026-06-28');
+  assert.equal((await call('POST', '/api/accounting/inbox/PR-002/receive', hold, {})).status, 409, '자동 인계 뒤 계좌 변경 → 수신 차단');
   assert.equal(await srcHash(), original, '원자료 표 불변');
   console.log('test-scenario: 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 원자료 불변 OK');
 } finally { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } }

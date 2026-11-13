@@ -37,8 +37,10 @@ const REBATE_FIELDS = ['rebate_id', 'agency_id', 'period_ym', 'sales_performance
 const DEPOSIT_FIELDS = ['deposit_id', 'agency_id', 'deposit_date', 'amount_krw', 'bank_account_no'];
 const pick = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k]]));
 
-// 확장(가정, 사용자 결정 2026-11-13): 수취계좌 대사 경고나 최근 30일 내 정산계좌 변경이 있으면 승인 후 자동 인계를 멈추고
-// 회계 확인 대기(승인 상태 유지)로 둔다. 담당자가 확인 내용을 입력해야 수동 인계할 수 있다.
+// 확장(가정, 사용자 결정 2026-11-13): 지급 예정 계좌(요청 당시 등록 정산계좌)에 다른 거래처와의 공유·다른 거래처 회수 입금 관측 정황이 있거나
+// 기준일 전 30일 내 정산계좌 변경이 있으면 승인 후 자동 인계를 멈추고 '계좌 확인 대기'(승인 상태 유지)로 둔다.
+// 책임: 영업지원팀 담당자가 거래처 계좌 증빙을 확인하고 근거를 건별로 입력해 인계한다. 회계팀은 ERP 수신 때 그 근거를 본다.
+// 실제 지급계좌·송금 결과를 확인하는 것이 아니다(원자료에 없음). 인계 뒤 새 정황이 생기면 ERP 수신·지급 기록을 막는다.
 export const HOLD_DAYS = 30;
 const payeesOf = (r) => r.snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: r.snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
 export function handoffHolds(s, r) {
@@ -46,6 +48,8 @@ export function handoffHolds(s, r) {
     .map((c) => `${c.agency_id}: 정산계좌 변경(적용일 ${c.effective_date}, 기준일 전 ${HOLD_DAYS}일 이내)`);
   return [...payeeWarnings(payeesOf(r), s.agencies, s.src.deposits), ...recent];
 }
+// 인계 때 확인 근거로 덮지 못한 정황(자동 인계 뒤 새로 생긴 것 포함). 확인 메모는 그때 본 정황에만 유효하다.
+const unconfirmedHolds = (s, r) => handoffHolds(s, r).filter((h) => !(r.account_check?.holds || []).includes(h));
 
 // 화면에 보낼 상태. 판정·가능 행동은 서버 계산값이다.
 export function publicState(s, sid) {
@@ -69,8 +73,9 @@ export function publicState(s, sid) {
     requests: s.requests.map((r) => {
       const stale = ACTIVE(r) ? staleReason(r, s.checks) : '';
       const hold = r.status === '승인' ? handoffHolds(s, r) : [];
-      const allowed = allowedActions(r).filter((a) => a.action !== 'mock_paid' || (r.erp_receipt && !stale)).map((a) => (a.action === 'handoff' && hold.length ? { ...a, note_required: '수취계좌 확인 내용' } : a));
-      return { ...r, stale_reason: stale, handoff_hold: hold, allowed_actions: allowed, blocked_reasons: blockedReasons(r) };
+      const recheck = r.status === '회계 인계' ? unconfirmedHolds(s, r) : [];
+      const allowed = allowedActions(r).filter((a) => a.action !== 'mock_paid' || (r.erp_receipt && !stale && !recheck.length)).map((a) => (a.action === 'handoff' && hold.length ? { ...a, note_required: '계좌 확인 근거(영업지원팀)' } : a));
+      return { ...r, stale_reason: stale, handoff_hold: hold, account_recheck: recheck, allowed_actions: allowed, blocked_reasons: blockedReasons(r) };
     }),
     review_items: reviewItems(s),
     accounting: accountingView(s.requests),
@@ -124,10 +129,13 @@ function accountingView(requests) {
 // 가상 ERP 수신함: 회계 인계 이후 요청을 최근 인계 순으로. 상호는 '(가상)' 같은 괄호 꼬리표를 뺀다.
 export function inbox(s) {
   const name = (id) => s.agencies.find((a) => a.agency_id === id)?.agency_name || id;
+  const openUnits = new Set(reviewItems(s).filter((x) => !x.done).map((x) => x.unit_id)); // receiveErp와 같은 미해결 소명·사후 검토 조건
   const items = s.requests.filter((r) => POST_HANDOFF.includes(r.status)).map((r) => {
     const i = r.history.findLastIndex((h) => h.action === 'handoff');
     const prev = r.history[i - 1];
     const why = staleReason(r, s.checks);
+    const recheck = r.status === '회계 인계' ? unconfirmedHolds(s, r) : [];
+    const reviewOpen = openUnits.has(r.unit_id) || Boolean(r.evidence?.some((x) => x.status !== '받음'));
     return {
       request_id: r.request_id, unit_id: r.unit_id,
       unit_name: r.members.map((id) => name(id).replace(/\s*\(.*\)\s*$/, '')).join('·'),
@@ -137,7 +145,9 @@ export function inbox(s) {
       received_at: r.erp_receipt?.at || null,
       receipt_status: r.erp_receipt ? '수신 완료' : '수신 대기',
       stale_reason: why,
-      can_receive: r.status === '회계 인계' && !r.erp_receipt && !why,
+      can_receive: r.status === '회계 인계' && !r.erp_receipt && !why && !recheck.length && !reviewOpen,
+      review_open: !r.erp_receipt && reviewOpen,
+      account_recheck: recheck.length > 0, account_check_note: r.account_check?.note || null,
       approved_action: ['team_approve', 'exec_approve'].includes(prev?.action) && r.history[i].note?.includes('자동 인계') ? prev.action : null, // 수동 인계는 null
       payees: (r.payees || []).map((p) => ({ ...p, amount_krw: Number(p.amount_krw), name: name(p.agency_id) })),
     };
@@ -221,7 +231,7 @@ async function lockReq(c, sid, requestId) {
 }
 
 // 한 건 처리. expectedVersion이 다르면 STALE, 규칙상 불가면 RULE_BLOCKED.
-export async function act(c, sid, requestId, action, { note = '', expectedVersion, cause } = {}) {
+export async function act(c, sid, requestId, action, { note = '', expectedVersion, cause, inBatch = false } = {}) {
   const req = await lockReq(c, sid, requestId);
   if (expectedVersion != null && expectedVersion !== req.version) {
     throw new HttpError(409, 'STALE', '다른 작업으로 내용이 바뀌었습니다. 최신 내용을 확인해 주세요.', { request_id: requestId });
@@ -238,11 +248,13 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
     }
   }
   if (action === 'mock_paid' && !req.erp_receipt) throw new HttpError(409, 'RULE_BLOCKED', 'ERP 수신 완료 후 처리 결과를 기록하세요.');
+  if (action === 'mock_paid' && unconfirmedHolds(s, req).length) throw new HttpError(409, 'RULE_BLOCKED', `인계 뒤 정산계좌 정황이 새로 생겨 지급 처리 결과를 기록할 수 없습니다(${unconfirmedHolds(s, req).join('; ')}). 회계 반려 후 다시 승인·확인하세요.`, { request_id: requestId });
   const approve = ['team_approve', 'exec_approve'].includes(action);
   const holds = approve || (action === 'handoff' && req.status === '승인') ? handoffHolds(s, req) : [];
   if (action === 'handoff' && holds.length) {
-    if (!note.trim()) throw new HttpError(409, 'RULE_BLOCKED', `회계 확인 대기 요청입니다. 수취계좌 확인 내용을 입력해야 인계할 수 있습니다(${holds.join('; ')}).`, { request_id: requestId });
-    note = `회계 확인 후 인계: ${note.trim()} · 수취계좌 = 요청 당시 등록계좌`;
+    if (inBatch) throw new HttpError(409, 'RULE_BLOCKED', '계좌 확인 대기 요청은 한 건씩 확인 근거를 입력해 인계하세요.', { request_id: requestId });
+    if (!note.trim()) throw new HttpError(409, 'RULE_BLOCKED', `계좌 확인 대기 요청입니다. 영업지원팀의 계좌 확인 근거를 입력해야 인계할 수 있습니다(${holds.join('; ')}).`, { request_id: requestId });
+    note = `계좌 확인 후 인계(영업지원팀): ${note.trim()} · 지급 예정 계좌 = 요청 당시 등록 정산계좌`;
   }
   if (action === 'handoff' && !note) note = '회계팀 지급 준비 업무 생성(모의) · 수취계좌 = 요청 당시 등록계좌';
   if (action === 'mock_paid' && !note) note = '회계팀 모의 회신 · 실제 은행 송금 확인 아님';
@@ -252,12 +264,13 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
   }
   // 최종 승인과 같은 트랜잭션에서 rules.js의 handoff 전이를 이어서 실행(회계팀 자동 인계, 사용자 결정 2026-11-13). 재처리 후 승인은 수동 인계.
   const auto = approve && !holds.length;
-  if (approve && holds.length) next.history.at(-1).note = [next.history.at(-1).note, `회계 확인 대기(자동 인계 보류): ${holds.join('; ')}`].filter(Boolean).join(' / ');
+  if (approve && holds.length) next.history.at(-1).note = [next.history.at(-1).note, `계좌 확인 대기(자동 인계 보류): ${holds.join('; ')}`].filter(Boolean).join(' / ');
   if (auto) {
     await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
     next = transition(next, 'handoff', { at: new Date().toISOString(), note: '최종 승인과 함께 회계팀 자동 인계(모의) · 수취계좌 = 요청 당시 등록계좌' });
   }
   if (action === 'handoff' || auto) next.payees = payeesOf(next);
+  if (action === 'handoff' || auto) next.account_check = action === 'handoff' && holds.length ? { holds, note: next.history.at(-1).note, at: next.history.at(-1).at } : null; // 이번 인계에서 확인한 정황만 기록(재인계 때 이전 메모 재사용 금지)
   if (action === 'internal_review' && cause) {
     if (!CAUSES.includes(cause)) throw new HttpError(400, 'BAD_INPUT', '원인 판단 값이 올바르지 않습니다.');
     next.cause = { value: cause, note, at: new Date().toISOString() };
@@ -295,7 +308,7 @@ export async function batch(c, sid, action, requestIds, note) {
   const failures = [];
   for (const id of [...requestIds].sort()) {
     await c.query('SAVEPOINT b');
-    try { await act(c, sid, id, action, { note }); await c.query('RELEASE SAVEPOINT b'); } catch (e) {
+    try { await act(c, sid, id, action, { note, inBatch: true }); await c.query('RELEASE SAVEPOINT b'); } catch (e) {
       await c.query('ROLLBACK TO SAVEPOINT b');
       if (!(e instanceof HttpError)) throw e;
       failures.push({ request_id: id, code: e.code, reason: e.reason });
@@ -371,6 +384,8 @@ export async function receiveErp(c, sid, requestId) {
   const state = await compute(c, sid);
   const changed = staleReason(req, state.checks);
   if (changed) throw new HttpError(409, 'RULE_BLOCKED', `인계 후 판정이 달라져 ERP 수신을 완료할 수 없습니다(${changed}). 회계팀 확인이 필요합니다.`);
+  const recheck = unconfirmedHolds(state, req);
+  if (recheck.length) throw new HttpError(409, 'RULE_BLOCKED', `인계 뒤 정산계좌 정황이 새로 생겨 ERP 수신을 완료할 수 없습니다(${recheck.join('; ')}). 회계 반려 후 다시 승인·확인하세요.`);
   const unresolved = reviewItems(state).filter((x) => x.unit_id === req.unit_id && !x.done);
   if (unresolved.length || req.evidence?.some((x) => x.status !== '받음')) throw new HttpError(409, 'RULE_BLOCKED', '소명·사후 검토가 미해결이라 ERP 수신을 완료할 수 없습니다.');
   const at = new Date().toISOString();

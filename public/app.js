@@ -555,12 +555,17 @@ function evidenceBox(r) {
     </tbody></table></div>
     <span class="muted">사유가 인정되어도 관련자 합산과 ${esc(r.required)} 승인은 유지됩니다(원본 규정).</span></div>`;
 }
+// 계좌 정황 문장: 회수 입금 기록 번호(DP-…)는 거래처별 건수로 묶고 거래처 코드는 상호로 바꾼다(코드 숨김 때 '(상호), (상호)' 반복 방지).
+const warnText = (h) => esc(h.replace(/DP-\d+\(D-\d{3}\)(?:, DP-\d+\(D-\d{3}\))*/g, (m) => {
+  const n = new Map(); for (const [, id] of m.matchAll(/\((D-\d{3})\)/g)) n.set(id, (n.get(id) || 0) + 1);
+  return [...n].map(([id, k]) => `${nameOf(id)} ${k}건`).join(', ');
+}).replace(/D-\d{3}/g, nameOf).replace(/수취계좌/g, '지급 예정 계좌'));
 function accountingBox(r) {
   const warns = payeeWarnings(r.payees, AG, D.deposits);
   return `<div class="note accounting-box"><b>회계팀 지급 준비</b> ${tag('mock')} — 수취계좌는 <b>요청 당시 등록된 정산계좌</b>로 지정했습니다. 실제 지급계좌·은행 처리 결과를 확인한 것이 아닙니다.
     <div class="table-scroll" tabindex="0" role="region" aria-label="회계팀 지급 준비 내역, 가로 스크롤"><table><thead><tr><th>장려금</th><th>거래처</th><th class="num">금액</th><th>지정 수취계좌</th></tr></thead><tbody>
     ${r.payees.map((p) => `<tr><td>${esc(p.rebate_id)}</td><td>${agn(p.agency_id)}</td><td class="num">${krw(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div>
-    ${warns.length ? `<p><span class="pill warn">대사 확인 필요</span><br>${warns.map(esc).join('<br>')}<br><span class="muted">회수(대금 입금) 계좌와 같다는 것은 관측 사실일 뿐, 장려금 수취계좌로 단정하지 않습니다.</span></p>` : '<p class="muted">수취계좌 경고 없음.</p>'}</div>`;
+    ${warns.length ? `<p><span class="pill warn">대사 확인 필요</span><br>${warns.map(warnText).join('<br>')}<br><span class="muted">회수(대금 입금) 계좌와 같다는 것은 관측 사실일 뿐, 장려금 수취계좌로 단정하지 않습니다.</span></p>` : '<p class="muted">수취계좌 경고 없음.</p>'}</div>`;
 }
 
 function payoutView() {
@@ -570,8 +575,8 @@ function payoutView() {
   const open = units.filter((c) => !c.rows.some((r) => blocked.has(r.rebate_id)));
   const openTeam = open.filter((c) => c.required === TEAM);
   const waitTeam = reqs.filter((r) => r.required === TEAM && r.status === '작성됨');
-  const approved = reqs.filter((r) => r.status === '승인' && !r.handoff_hold?.length); // 회계 확인 대기 건은 확인 내용을 넣어 한 건씩 인계
-  const handed = reqs.filter((r) => r.status === '회계 인계' && r.erp_receipt && !r.stale_reason);
+  const approved = reqs.filter((r) => r.status === '승인' && !r.handoff_hold?.length); // 계좌 확인 대기 건은 확인 근거를 넣어 한 건씩 인계
+  const handed = reqs.filter((r) => r.status === '회계 인계' && r.erp_receipt && !r.stale_reason && !r.account_recheck?.length);
   const btns = (r) => r.allowed_actions.filter((a) => !a.form && ACTION_LABEL[a.action])
     .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${esc(actionLabel(a.action))}</button>`).join(' ')
     + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
@@ -595,7 +600,8 @@ function payoutView() {
     ${handed.length > 1 ? `<p><button data-bulk-paid="1">ERP 수신 완료 요청 ${handed.length}개 처리 결과 일괄 기록(모의 회신)</button> <span class="muted">실제 은행 송금 확인이 아닙니다.</span></p>` : ''}
     ${reqs.length ? reqs.slice().reverse().map((r) => `<div class="todo request-card ${STATUS_PILL[r.status]}" data-unit="${esc(r.unit_id)}"><div class="body">
       <div class="request-state"><span class="pill ${STATUS_PILL[r.status]}">${esc(r.status)}</span><b>필요 승인 ${esc(r.required)}</b></div>
-      ${r.status === '승인' && r.handoff_hold?.length ? `<div class="note warn"><b>회계 확인 대기</b> — 수취계좌 확인이 필요해 자동 인계를 멈췄습니다. 확인 내용을 입력하고 인계하세요. ${tag('assume')}<ul>${r.handoff_hold.map((h) => `<li>${esc(h.replace(/D-\d{3}/g, nameOf))}</li>`).join('')}</ul></div>` : ''}
+      ${r.status === '승인' && r.handoff_hold?.length ? `<div class="note warn"><b>계좌 확인 대기</b> — 지급 예정 계좌(요청 당시 등록 정산계좌)에 아래 정황이 있어 자동 인계를 멈췄습니다. 영업지원팀 담당자가 거래처 계좌 증빙(예: 예금주 통장 사본)을 확인하고 근거를 입력해 인계하세요. 회계팀은 ERP 수신 때 이 근거를 봅니다. ${tag('assume')}<ul>${r.handoff_hold.map((h) => `<li>${warnText(h)}</li>`).join('')}</ul><span class="muted">실제 지급계좌나 송금 결과를 확인한 것은 아닙니다.</span></div>` : ''}
+      ${r.account_recheck?.length ? `<div class="note warn"><b>ERP 수신 보류</b> — 인계 뒤 정산계좌 정황이 새로 생겼습니다. 회계 반려 후 다시 승인하고 계좌를 확인하세요.<ul>${r.account_recheck.map((h) => `<li>${warnText(h)}</li>`).join('')}</ul></div>` : ''}
       ${POST_HANDOFF.includes(r.status) && r.stale_reason ? `<p class="note warn">인계 후 판정이 달라져 ERP 수신·지급 처리 기록이 막혔습니다. ${codeNote(`사유: ${r.stale_reason}`)} 회계 반려(지급 실패 건은 재처리) → 요청 취소 → 새 판정으로 다시 요청하세요.</p>` : ''}
       ${r.status === '회계 인계' || r.erp_receipt ? `<p><b>ERP 수신</b> ${r.erp_receipt ? `완료 · ${esc(r.erp_receipt.at.replace('T', ' ').slice(0, 16))}` : '대기 · 회계팀 수신함에서 확인'} ${tag('mock')}</p>` : ''}
       <div class="title">${agencyNames(r.members)} · ${krw(r.total_krw)}</div>
@@ -643,7 +649,7 @@ function completionView() {
     <p class="muted">처리 결과는 이 작업공간의 요청·변경·이력에서 확인합니다. 아래 항목은 제출 기준 안내이며 자동 완료 표시가 아닙니다.</p>
     <ol class="completion-list"><li><b>실제로 돌아가는 시스템</b> · <a href="#/">이번 달 할 일</a>에서 원본 자료와 판정을 확인합니다.</li>
     <li><b>세 가지 상황 시연</b> · 정상 처리, 조건 변경, 증빙 부족·반려를 아래 순서로 진행합니다.</li>
-    <li><b>나만의 확장 1개 이상</b> · 조건부 자동 인계: 승인되면 회계팀에 자동 인계하되, 수취계좌 대사 경고나 최근 30일 안의 정산계좌 변경이 있으면 '회계 확인 대기'로 멈추고 확인 내용을 입력해야 인계합니다. ${tag('assume')}</li>
+    <li><b>나만의 확장 1개 이상</b> · 조건부 자동 인계: 승인되면 회계팀에 자동 인계하되, 지급 예정 계좌(등록 정산계좌)가 다른 거래처와 겹치거나 다른 거래처 회수 입금에서 관측됐거나 최근 30일 안에 바뀌었으면 '계좌 확인 대기'로 멈춥니다. 영업지원팀이 계좌 증빙 확인 근거를 건별로 입력해야 인계되고, 인계 뒤 새 정황이 생기면 ERP 수신이 막힙니다. ${tag('assume')}</li>
     <li><b>다른 부서 영향 1개 이상</b> · 최종 승인 뒤 회계팀에 인계하고 ERP 수신함에서 수신합니다.</li>
     <li><b>원본과 가정 구분</b> · 원본·도출·가정·모의 표지를 확인합니다.</li></ol>
     <h2>테스트 순서</h2><p class="muted">1번은 별도로 진행하고, 2번과 3번은 이어서 같은 작업공간에서 진행합니다.</p>
@@ -703,7 +709,7 @@ document.addEventListener('click', (e) => {
   const batchOf = (action, sts, extra = () => true) => loadReqs().filter((r) => sts.includes(r.status) && extra(r)).map((r) => r.request_id);
   if (t.dataset.bulkApprove) run(t, () => post('/api/requests/batch', { action: 'team_approve', request_ids: batchOf('team_approve', ['작성됨'], (r) => r.required === TEAM), note: '일괄 승인' }), (n) => `요청 ${n}개 팀 승인·회계팀 자동 인계(모의)`);
   if (t.dataset.bulkHandoff) run(t, () => post('/api/requests/batch', { action: 'handoff', request_ids: batchOf('handoff', ['승인'], (r) => !r.handoff_hold?.length) }), (n) => `요청 ${n}개 회계팀 인계(모의)`);
-  if (t.dataset.bulkPaid) run(t, () => post('/api/requests/batch', { action: 'mock_paid', request_ids: batchOf('mock_paid', ['회계 인계'], (r) => Boolean(r.erp_receipt) && !r.stale_reason), note: '회계팀 모의 회신(일괄) · 실제 은행 송금 확인 아님' }), (n) => `요청 ${n}개 처리 결과 기록(모의 회신 · 실제 은행 확인 아님)`);
+  if (t.dataset.bulkPaid) run(t, () => post('/api/requests/batch', { action: 'mock_paid', request_ids: batchOf('mock_paid', ['회계 인계'], (r) => Boolean(r.erp_receipt) && !r.stale_reason && !r.account_recheck?.length), note: '회계팀 모의 회신(일괄) · 실제 은행 송금 확인 아님' }), (n) => `요청 ${n}개 처리 결과 기록(모의 회신 · 실제 은행 확인 아님)`);
   if (t.dataset.review) {
     const id = t.dataset.review;
     const checked = [...document.querySelectorAll(`[data-review-item="${id}"]:checked`)].map((x) => REVIEW_ITEMS[x.value]);
