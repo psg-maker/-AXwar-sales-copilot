@@ -17,12 +17,12 @@ const nameOf = (id) => agency(id)?.agency_name || id;
 const agn = (id) => `<a href="#/agency/${esc(id)}">${esc(nameOf(id))}</a>`;
 const who = (members) => (members.length > 1 ? `관련 거래처 ${members.length}곳` : esc(nameOf(members[0])));
 const codeNote = (text) => `<span class="code ref" data-ref="code">${esc(text)}</span>`; // 계약 §3: .ref는 기본 숨김
-// 계약 §3: 화면·코파일럿 글자 속 식별 코드를 .ref로 감싼다. 감싼 것·입력·요청서 본문·[data-raw]는 건너뛴다.
+// 계약 §3: 화면·코파일럿 글자 속 식별 코드를 .ref로 감싼다. 감싼 것·입력·요청서 본문은 건너뛴다.
 // 코드만 든 괄호 '(D-011)'은 괄호째 감싸 숨겼을 때 빈 괄호가 남지 않게 한다.
 const CODE = '(?:AR-D|PR|DP|DR|RB|CH|CS|TR|TD|D[A-D]?|T|G)-\\d{3,5}(?:-\\d+)?';
 const CODE_RE = new RegExp(`\\(${CODE}\\)|(?<![A-Za-z0-9-])${CODE}(?!\\d)`, 'g');
 function wrapRefs(root) {
-  const skip = '.ref, [data-raw], script, style, textarea, option, select, pre, input';
+  const skip = '.ref, script, style, textarea, option, select, pre, input';
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : n.data.search(CODE_RE) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
   const nodes = [];
   while (w.nextNode()) nodes.push(w.currentNode);
@@ -723,8 +723,7 @@ function demoHub() {
   const acct = STATE.accounting || { blocked: [], ready: [], tasks: [] };
   const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(unitNames(r.unit_id))} ${codeNote(`${r.request_id} · ${r.unit_id}`)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(nameOf(p.agency_id))} ${codeNote(`${p.agency_id} · ${p.rebate_id}`)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
   const tail = '회계팀 자동 인계 → 지급 처리 기록(모의)';
-  // 시나리오 이름('C G-011 재현')은 시연을 고르는 이름이라 코드를 숨기지 않는다(data-raw)
-  return `<h1 data-raw>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: `요청 작성 → 팀 승인 → ${tail}`, B: `관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → ${tail}`, C: `그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인 → ${tail}` }[STATE.scenario.id]}</p></div>
+  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: `요청 작성 → 팀 승인 → ${tail}`, B: `관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → ${tail}`, C: `그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인 → ${tail}` }[STATE.scenario.id]}</p></div>
     <nav class="filters" aria-label="시연 화면">${[['payout','지급 요청'],['issues','확인 필요'],['cases','소명 요청'],['changes','변경 이력'],['agencies','거래처']].map(([p,l]) => `<a class="btn ghost" href="#/${p}">${l}</a>`).join('')}</nav>
     <h2>진행 단계</h2><ol class="demo-steps">${steps.map(([label, done, page]) => `<li><span class="pill ${done ? 'ok' : 'warn'}">${done ? '기록 있음' : '미완료'}</span> <a href="#/${page}">${label}</a></li>`).join('')}</ol>
     ${STATE.scenario.evidence_change && !STATE.changes.length ? '<button data-scenario-change="1">관련자 증빙 접수 기록</button>' : ''}
@@ -797,7 +796,7 @@ document.addEventListener('click', (e) => {
   if (t.dataset.startDemo) { startDemo(t.dataset.startDemo, t); return; }
   if (t.dataset.endDemo) { endDemo(t); return; }
   if (t.dataset.scenarioChange) {
-    run(t, () => post('/api/changes', STATE.scenario.evidence_change), (r) => `관련자 증빙 접수를 기록했습니다. 재검토 목록: ${r.impact.rechecked.join(', ') || '없음'}`); return;
+    run(t, () => post('/api/changes', STATE.scenario.evidence_change), (r) => `관련자 증빙 접수를 기록했습니다. 재검토 필요로 바뀐 요청 ${r.impact.rechecked.length}건`); return;
   }
   if (t.dataset.postReview) {
     const input = document.getElementById(t.dataset.note), note = input.value.trim();

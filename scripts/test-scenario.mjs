@@ -289,7 +289,7 @@ try {
   await stop(); log = ''; await start();
   assert.equal((await call('GET', '/api/state', { sid: a })).status, 410);
   assert.equal(sig(await state(main)), mainSig);
-  console.log('test-scenario: 모두 통과 (A 정상·B 조건 변경·C G-011 재현·자동 인계·회계 영향·종료·복원 거부·격리·원자료 불변)');
+  console.log('test-scenario: 모두 통과 (A 팀 전결 정상 흐름·C 관련 거래처 합산·임원 결재·B 증빙 기록 후 관련자 합산·자동 인계·회계 영향·종료·복원 거부·격리·원자료 불변)');
 } catch (e) {
   console.error(log.slice(-2000));
   throw e;
