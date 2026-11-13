@@ -50,6 +50,10 @@ body.cp-closed .copilot { display: none; }
 .side :focus-visible { outline-color: #8bd8ce; }
 .legend { margin-top: auto; padding: 24px 8px 0; font-size: 12px; color: #b9c1c7; line-height: 2; }
 .legend .tag { color: #e4e9ed; border-color: #86949f; }
+.legend .tag.src { color: #e4e9ed; border-color: #86949f; }
+.legend .tag.derived { color: #7fd6cb; border-color: #4f9e95; }
+.legend .tag.assume { color: #f5b46a; border-color: #b07a3a; }
+.legend .tag.mock { color: #c6b4f7; border-color: #8a73d0; }
 .legend p { margin: 0; font-weight: 600; }
 main { overflow: auto; padding: 28px 28px 88px; flex: 1; }
 main > * { max-width: 1080px; } /* 넓은 화면에서도 읽기 좋은 폭 */
@@ -145,6 +149,8 @@ textarea { width: 100%; min-height: 220px; }
 }
 
 @media (min-width: 900px) {
+  .stats .stat { display: flex; flex-direction: column; }
+  .stats .stat > b { margin-top: auto; }
   body.erp-split { height: 100dvh; overflow: hidden; }
   body.erp-split .workspace { display: grid; grid-template-columns: minmax(0, 60%) minmax(380px, 40%); flex: 1; min-height: 0; }
   body.erp-split .layout { min-height: 0; overflow: auto; }

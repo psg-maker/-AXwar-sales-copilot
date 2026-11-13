@@ -834,7 +834,7 @@ function renderAnswer(r) {
 }
 
 // 업무 작업공간과 시연은 대화를 따로 둔다(UX High): 화면 세션이 바뀌면 지금 대화를 세션별로 보관하고, 바뀐 세션의 대화를 꺼낸다.
-const GREETING = '안녕하세요. 정산 자료를 대신 비교해 드립니다. 금액 합산·승인권한은 서버 규칙으로 계산하고, 저는 근거 설명과 소명 초안을 돕습니다. 승인·지급은 담당자가 직접 결정합니다.';
+const GREETING = '합산 금액과 승인권한은 규칙으로 계산한 결과입니다. 여기서는 그 근거를 설명하고 소명 요청서 초안을 만듭니다. 승인·반려·지급은 담당자가 처리합니다.';
 const cpLogs = new Map();
 const cpMode = Object.assign(document.createElement('span'), { id: 'cp-mode', className: 'tag neutral' });
 $('#copilot .cp-head strong')?.after(cpMode);
@@ -846,7 +846,7 @@ function switchChat(st) {
   cpMode.textContent = mode;
   log.setAttribute('aria-label', `${mode} 대화`);
   if (cpLogs.has(cpContext)) log.replaceChildren(...cpLogs.get(cpContext));
-  else { log.replaceChildren(); say('ai', esc(`업무 작업공간 대화입니다. ${GREETING}`)); }
+  else { log.replaceChildren(); say('ai', esc(GREETING)); }
   document.dispatchEvent(new CustomEvent('w07:session', { detail: { sid: cpContext } }));
 }
 // 가상 ERP 패널(public/erp.js)·시연 러너(public/demo.js)와의 연결 고리(계약 §2). 내부 변수는 이것으로만 내보낸다.
