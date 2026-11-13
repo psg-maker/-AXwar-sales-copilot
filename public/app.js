@@ -144,7 +144,10 @@ async function run(btn, fn, okMsg) {
     if (btn?.isConnected) { btn.disabled = false; btn.textContent = label; }
     await handleError(e);
     return null;
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (btn?.isConnected && btn.textContent === '저장 중…') { btn.disabled = false; btn.textContent = label; } // 화면 밖(상단) 버튼은 다시 그려지지 않으므로 복원
+  }
 }
 const post = (path, body) => api('POST', path, body, { key: newKey() });
 let SEQ = 0, WROTE = 0; // 조회 순서: 쓰기 뒤에 시작된 조회만 화면에 반영
@@ -720,8 +723,8 @@ document.addEventListener('click', (e) => {
     const note = `확인: ${checked.join(', ') || '없음'} / 미확인: ${REVIEW_ITEMS.filter((x) => !checked.includes(x)).join(', ') || '없음'}${cause ? ` / 원인 판단: ${cause}` : ''} / 의견: ${opinion}`;
     run(t, () => post(`/api/requests/${id}/actions`, { action: 'internal_review', note, expected_version: r.version, ...(cause ? { cause } : {}) }), '내부 검토를 기록했습니다.');
   }
-  if (t.dataset.reset && confirm('이 작업공간의 변경·지급 요청·소명·ERP 수신 기록을 모두 지울까요? 다른 작업공간과 원본 자료는 그대로입니다.')) {
-    run(t, () => post('/api/reset', {}), '이 작업공간을 초기화했습니다.');
+  if (t.dataset.reset && confirm('처음 상태로 되돌릴까요? 이 작업공간의 거래처 정보 변경·지급 요청·소명·ERP 수신 기록을 모두 지우고 원본 자료 기준으로 다시 계산합니다. 다른 작업공간과 원본 자료는 그대로입니다.')) {
+    run(t, () => post('/api/reset', {}), '처음 상태로 되돌렸습니다(원본 자료 기준).');
   }
   if (t.dataset.act) {
     const a = t.dataset.act;

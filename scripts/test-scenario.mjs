@@ -206,6 +206,23 @@ try {
   // 자동 인계 뒤 계좌 변경도 수신·지급 기록 차단
   await acct('D-004', '2026-06-28');
   assert.equal((await call('POST', '/api/accounting/inbox/PR-002/receive', hold, {})).status, 409, '자동 인계 뒤 계좌 변경 → 수신 차단');
+  // 처음 상태로 되돌리기: 다른 대리점 대표자·주소를 바꿔 관련자 판정이 달라져도 초기화하면 원본 판정(박상현 대표 그룹만 문제)으로 복귀
+  const fresh2 = (await ok('POST', '/api/session', null, {})).state.session_id;
+  const judge = (x) => JSON.stringify({ groups: x.groups.map((g) => g.members), mismatch: x.checks.filter((c) => c.mismatch).map((c) => c.unit_id + c.period_ym), flags: x.flags.map((f) => f.deposit_id), review: x.review_items });
+  const base0 = await get(fresh2);
+  assert.deepEqual(base0.groups.map((g) => g.members), [['D-011', 'D-024', 'D-037']], '원본: 박상현 대표 그룹 하나');
+  const change2 = (agency_id, field, new_value) => ok('POST', '/api/changes', fresh2, { agency_id, field, new_value, effective_date: '2026-01-01', changed_by: '영업지원팀', reason: '초기화 시험' });
+  await change2('D-001', 'representative_name', '박상현'); // 대표자만 같으면 연결 안 됨(2개 이상 일치 규칙)
+  await change2('D-002', 'representative_name', base0.agencies.find((x) => x.agency_id === 'D-003').representative_name);
+  await change2('D-002', 'address', base0.agencies.find((a) => a.agency_id === 'D-003').address);
+  await ok('POST', '/api/requests', fresh2, { unit_ids: ['D-004'] });
+  const changed2 = await get(fresh2);
+  assert.notEqual(judge(changed2), judge(base0), '변경 후 판정이 달라짐');
+  assert.ok(changed2.groups.some((g) => g.members.join() === 'D-002,D-003'), '대륙상사2·한라인상사3 새 관련자 그룹');
+  const reset2 = (await ok('POST', '/api/reset', fresh2, {})).state;
+  assert.equal(judge(reset2), judge(base0), '초기화 후 원본 판정과 같음');
+  assert.deepEqual([reset2.changes.length, reset2.requests.length], [0, 0]);
+  assert.deepEqual(reset2.agencies, base0.agencies, '거래처 정보도 원본 그대로');
   assert.equal(await srcHash(), original, '원자료 표 불변');
   console.log('test-scenario: 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 원자료 불변 OK');
 } finally { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } }

@@ -21,7 +21,7 @@ html:not([data-refs="on"]) .ref { display: none !important; }
 #refs-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; }
 .demo-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .erp { min-width: 0; overflow: auto; background: var(--panel); }
-.erp-toolbar { display: flex; justify-content: flex-end; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.erp-toolbar { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .completion-list { display: grid; gap: 10px; padding-left: 25px; line-height: 1.6; }
 .completion-list li { padding: 8px 10px; border-left: 3px solid var(--line); background: var(--panel); }
 .erp-head { padding: 16px; border-bottom: 1px solid var(--line); }

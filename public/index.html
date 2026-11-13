@@ -13,7 +13,7 @@
       <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
       <button type="button" id="refs-toggle" aria-pressed="false">근거·코드 보기</button>
     </header>
-    <div class="erp-toolbar"><button type="button" id="erp-open" aria-controls="erp-panel" aria-expanded="false">회계팀 ERP 열기 <span id="erp-badge" aria-live="polite"></span></button></div>
+    <div class="erp-toolbar"><button type="button" class="ghost" data-reset="1" title="이 작업공간의 변경·요청·ERP 기록을 지우고 원본 자료 상태로 돌아갑니다">처음 상태로 되돌리기</button><button type="button" id="erp-open" aria-controls="erp-panel" aria-expanded="false">회계팀 ERP 열기 <span id="erp-badge" aria-live="polite"></span></button></div>
     <div class="mobile-tabs" role="tablist" aria-label="작업공간">
       <button type="button" id="sales-tab" role="tab" aria-controls="sales-panel" aria-selected="true" tabindex="0">영업지원</button>
       <button type="button" id="erp-tab" role="tab" aria-controls="erp-panel" aria-selected="false" tabindex="-1">회계팀 ERP <span id="erp-tab-badge" aria-live="polite"></span></button>
