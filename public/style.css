@@ -337,3 +337,12 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .demo-badge.pass { background: var(--ok-bg); color: var(--ok); }
 .demo-badge.fail { background: var(--bad-bg); color: var(--bad); }
 .demo-foot { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12px; }
+
+/* PC: 지급 대기 표의 짧은 값(금액·승인자·버튼)은 한 줄로 유지하고, 넓으면 기존 표 영역 안에서 스크롤한다. */
+@media (min-width: 1200px) {
+  main .payout-open th, main .payout-open td { word-break: keep-all; overflow-wrap: normal; }
+  main table button, main .payout-open th, main .payout-open .num, main .payout-open .pill,
+  main .payout-open td:nth-child(3) { white-space: nowrap; overflow-wrap: normal; }
+  .stats { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
+  .stat { word-break: keep-all; overflow-wrap: normal; }
+}

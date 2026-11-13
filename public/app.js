@@ -556,11 +556,7 @@ function issuesView() {
   return `<h1>2. 확인 필요·소명 요청</h1>
     <p class="lead">해당 건만: 정황이 있는 거래처의 사유를 확인하고 소명을 요청하세요. 필수 단계가 아니며, 정황이 없는 팀 전결 건은 1. 지급 대상 검토에서 3. 승인·회계 전달로 바로 진행합니다.</p>
     <p class="muted">확인이 필요한 정황이며, 부정이나 고의를 판단한 것이 아닙니다. 거래처별 월 장려금이 ${krw(LIMIT_KRW)} 이하이면 영업지원팀이, 넘으면 영업임원이 승인하며 관련 거래처는 합산합니다. ${tag('src')}</p>
-    <section class="note" aria-label="업무 진행 순서"><b>업무 진행 순서</b><ol class="completion-list">
-      <li><b>1 · 정상 처리</b> · <a href="#/payout">지급 요청</a> → 팀 승인 → 회계 인계 → ERP 수신.</li>
-      <li><b>2 · 조건 변경</b> · <a href="#/changes">거래처 정보 변경</a> 후 합산·승인권한을 다시 확인하고 그룹 요청을 만듭니다.</li>
-      <li><b>3 · 정보 부족·반려</b> · 2번에서 만든 같은 요청에서 증빙 보완 → 반려 사유 확인 → 재상신·승인 → 회계 인계·ERP 수신.</li>
-    </ol><span class="muted">2번과 3번은 같은 작업공간과 요청 이력을 이어갑니다.</span></section>
+    <p class="muted">시연·테스트 순서는 <a href="#/completion">완료 조건·업무 절차</a>에서 확인하세요.</p>
     ${reviewSummary()}
     ${none ? '<p class="note ok"><b>현재 탐지된 이상 징후가 없습니다.</b></p>' : ''}
     <h2>① 승인 근거 미확인(위반 확정 아님)</h2>
@@ -628,14 +624,15 @@ function payoutView() {
   const handed = reqs.filter((r) => r.status === '회계 인계' && r.erp_receipt && !r.stale_reason && !r.account_recheck?.length);
   const btns = (r) => r.allowed_actions.filter((a) => !a.form && ACTION_LABEL[a.action])
     .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${esc(actionLabel(a.action))}</button>`).join(' ')
-    + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
+    + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map((reason) => esc(r.status === '소명 대기' && reason.startsWith('필수 증빙')
+      ? `필수 증빙 ${evidenceLeft(r)}건이 아직 접수되지 않았습니다. 위 증빙 표에서 받은 자료의 상태를 '받음'으로 바꾸세요.` : reason)).join('<br>')}</p>` : '');
   return `<h1>3. 승인·회계 전달</h1><p class="lead">지급 요청을 만들고, 증빙 확인·승인 후 회계팀에 전달하세요. 정황이 있는 단위는 지급 요청을 만들 때 ‘소명 대기’로 시작합니다.</p>${mgmtTabs('payout')}
     ${stats.html}
-    <p class="muted">요청을 만들면 관련 거래처를 묶어 합산하고 필요한 승인자를 정합니다. 합계가 ${krw(LIMIT_KRW)}를 넘으면 임원에게 ${term('상신')}해야 합니다. ${tag('derived')}</p>
-    <details class="policy" data-key="pay-policy"><summary>보류·승인 규칙 자세히</summary><ul><li>${krw(LIMIT_KRW)}를 넘는 묶음은 팀 승인 버튼 없이 임원 상신만 할 수 있습니다.</li><li>승인된 요청만 회계팀으로 넘어갑니다.</li><li>승인 근거 미확인(위반 확정 아님)이나 대금 회수 입금 계좌 정황이 있으면 소명 회신 전까지 보류되고, 회신 후 영업지원팀 내부 검토를 권합니다. ${tag('assume')}</li><li>승인·회신은 시연용입니다. ${tag('mock')}</li></ul></details>
+    <p class="muted">요청을 만들면 관련 거래처를 묶어 합산하고 필요한 승인자를 정합니다. 합계가 ${krw(LIMIT_KRW)}을 넘으면 임원에게 ${term('상신')}해야 합니다. ${tag('derived')}</p>
+    <details class="policy" data-key="pay-policy"><summary>보류·승인 규칙 자세히</summary><ul><li>${krw(LIMIT_KRW)}을 넘는 묶음은 팀 승인 버튼 없이 임원 상신만 할 수 있습니다.</li><li>승인된 요청만 회계팀으로 넘어갑니다.</li><li>승인 근거 미확인(위반 확정 아님)이나 대금 회수 입금 계좌 정황이 있으면 소명 회신 전까지 보류되고, 회신 후 영업지원팀 내부 검토를 권합니다. ${tag('assume')}</li><li>승인·회신은 시연용입니다. ${tag('mock')}</li></ul></details>
     <h2>요청할 수 있는 6월 지급 대기 (${open.length}개)</h2>
     ${open.length ? `<p>${openTeam.length ? `<button data-bulk="team">팀 자체 승인 대상 ${openTeam.length}개 단위 한 번에 요청 만들기</button>` : ''}</p>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="지급 요청 가능 목록, 가로 스크롤"><table><thead><tr><th>거래처</th><th class="num">합계 ${tag('derived')}</th><th>필요 승인</th><th>확인할 정황</th><th></th></tr></thead><tbody>
+    <div class="table-scroll payout-open" tabindex="0" role="region" aria-label="지급 요청 가능 목록, 가로 스크롤"><table><thead><tr><th>거래처</th><th class="num">합계 ${tag('derived')}</th><th>필요 승인</th><th>확인할 정황</th><th></th></tr></thead><tbody>
     ${open.map((c) => {
       const flags = FLAGS.filter((f) => c.members.includes(f.agency_id)).length;
       const past = CHECKS.filter((x) => x.unit_id === c.unit_id && x.mismatch).length;
