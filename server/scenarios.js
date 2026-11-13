@@ -1,7 +1,8 @@
 // A/B 시연 시나리오 가상 데이터. 원자료(src_*)를 대신해 시연 세션의 compute()에만 넘긴다. 판정은 rules.js 그대로.
 // 실제 거래처·계좌·G-011 처리 결과가 아니다. B는 G-011과 같은 구조(대표자 동일 + 다른 항목 공유 시 관련자)를 본뜬 별도 가상 그룹이다.
 const ag = (id, name, rep, address, account) => ({ agency_id: id, agency_name: name, representative_name: rep, business_reg_no: `999-99-${id.slice(2)}00`, address, bank_account_no: account, rebate_eligible: 'True', registered_date: '2025-01-02' });
-const rb = (id, agency, ym, amount, status, approver = 'NONE', paid = 'NONE') => ({ rebate_id: id, agency_id: agency, period_ym: ym, sales_performance_krw: String(amount * 8), rebate_amount_krw: String(amount), approval_status: status, approver, payment_date: paid });
+const rb = (id, agency, ym, amount, status, approver = 'NONE', paid = 'NONE', sales = amount * 8) => ({ rebate_id: id, agency_id: agency, period_ym: ym, sales_performance_krw: String(sales), rebate_amount_krw: String(amount), approval_status: status, approver, payment_date: paid });
+const ACC11 = '시연 011-00-000011'; // C 시연: D-011·D-037 공유 정산계좌(가상)
 const dp = (id, agency, date, amount, account) => ({ deposit_id: id, agency_id: agency, deposit_date: date, amount_krw: String(amount), bank_account_no: account });
 
 const SCENARIOS = {
@@ -46,6 +47,43 @@ const SCENARIOS = {
     ],
     // 시연 단계에서 기록할 '관련자 증빙 접수'(기존 /api/changes로 저장): D-962 주소를 D-961과 같게
     evidence_change: { agency_id: 'D-962', field: 'address', new_value: '시연시 중앙로 61', effective_date: '2026-05-01', changed_by: '영업지원팀(시연)', reason: '관련자 증빙 접수(모의): D-962 사업장 임대차계약서상 주소가 D-961과 같음' },
+  },
+  // C: 원자료 G-011과 같은 수치(거래처 번호·건수·귀속월·금액·승인 기록·입금)를 가상 상호·대표자·주소·계좌로 재현(사용자 결정 2026-11-13).
+  // 원자료를 읽지 않는 고정 사본이다. 수치가 원자료와 같은지는 test-scenario가 server/data/w07.json과 대조한다.
+  // 관련자 구조도 같다: D-011–D-024 대표자·주소, D-011–D-037 대표자·정산계좌, D-024 입금 2건은 D-011 계좌에서.
+  C: {
+    title: 'C G-011 재현 시연',
+    agencies: [
+      ag('D-011', '한결상사(가상)', '윤가온', '시연시 별빛로 11', ACC11),
+      ag('D-024', '두리상사(가상)', '윤가온', '시연시 별빛로 11', '시연 024-00-000024'),
+      ag('D-037', '미르상사(가상)', '윤가온', '시연시 은하로 37', ACC11),
+    ],
+    rebates: [
+      rb('DC-0001', 'D-011', '2026-01', 1867253, '승인', '영업지원팀', '2026-02-04', 10936560),
+      rb('DC-0002', 'D-011', '2026-02', 1314788, '승인', '영업지원팀', '2026-03-09', 8378112),
+      rb('DC-0003', 'D-011', '2026-03', 1314534, '승인', '영업지원팀', '2026-04-06', 8107156),
+      rb('DC-0004', 'D-011', '2026-04', 1533639, '승인', '영업지원팀', '2026-05-05', 9299631),
+      rb('DC-0005', 'D-011', '2026-05', 1854851, '승인', '영업지원팀', '2026-06-04', 10991393),
+      rb('DC-0006', 'D-011', '2026-06', 1373515, '미지급', 'NONE', 'NONE', 8205092),
+      rb('DC-0007', 'D-024', '2026-01', 1353495, '승인', '영업지원팀', '2026-02-04', 8575369),
+      rb('DC-0008', 'D-024', '2026-02', 1478906, '승인', '영업지원팀', '2026-03-09', 9371558),
+      rb('DC-0009', 'D-024', '2026-03', 1416770, '승인', '영업지원팀', '2026-04-06', 8259385),
+      rb('DC-0010', 'D-024', '2026-04', 1295096, '승인', '영업지원팀', '2026-05-05', 7855764),
+      rb('DC-0011', 'D-024', '2026-05', 1115880, '승인', '영업지원팀', '2026-06-04', 7118485),
+      rb('DC-0012', 'D-024', '2026-06', 1189046, '미지급', 'NONE', 'NONE', 6890290),
+      rb('DC-0013', 'D-037', '2026-01', 1649438, '승인', '영업지원팀', '2026-02-04', 9455426),
+      rb('DC-0014', 'D-037', '2026-02', 1746647, '승인', '영업지원팀', '2026-03-09', 10088747),
+      rb('DC-0015', 'D-037', '2026-03', 1323810, '승인', '영업지원팀', '2026-04-06', 7776010),
+      rb('DC-0016', 'D-037', '2026-04', 1438377, '승인', '영업지원팀', '2026-05-05', 9232184),
+      rb('DC-0017', 'D-037', '2026-05', 1534865, '승인', '영업지원팀', '2026-06-04', 8907293),
+      rb('DC-0018', 'D-037', '2026-06', 1325536, '미지급', 'NONE', 'NONE', 8228970),
+    ],
+    deposits: [
+      dp('DD-0201', 'D-011', '2026-05-12', 10306386, ACC11),
+      dp('DD-0202', 'D-024', '2026-03-13', 11356215, ACC11),
+      dp('DD-0203', 'D-024', '2026-04-13', 6231858, ACC11),
+      dp('DD-0204', 'D-037', '2026-04-08', 11915400, ACC11),
+    ],
   },
 };
 

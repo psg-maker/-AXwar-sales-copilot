@@ -12,7 +12,7 @@
       <span class="muted">Corevia Cosmetics · 대리점 <button type="button" class="term-tip" data-term="판매장려금">판매장려금</button> · 기준일 2026-07-01 <span class="tag assume" title="가상기업 기준일. 실제 오늘 날짜가 아닙니다.">가정</span></span>
       <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
     </header>
-    <div id="demo-banner" class="demo-banner" hidden><strong id="demo-banner-text"></strong><button type="button" class="ghost" data-end-demo="1">시연 종료</button></div>
+    <div id="demo-banner" class="demo-banner" hidden><span><strong id="demo-banner-text"></strong> <span class="tag mock demo-badge">시연 세션 · 원자료 미변경</span></span><button type="button" class="ghost" data-end-demo="1">시연 종료</button></div>
     <div class="layout">
       <nav class="side" aria-label="메뉴">
         <a href="#/">이번 달 할 일</a>
@@ -20,10 +20,11 @@
         <a href="#/issues">확인 필요</a>
         <a href="#/cases">소명 요청·검토 내역</a>
         <a href="#/changes">거래처 정보 변경 이력</a>
-        <section class="demo-menu" aria-label="A/B 시연">
+        <section class="demo-menu" aria-label="시연">
           <strong>시연 · 가상 데이터</strong>
           <button type="button" data-start-demo="A">A 정상 업무 시작</button>
           <button type="button" data-start-demo="B">B 조건 변경·정보 부족 시작</button>
+          <button type="button" data-start-demo="C">C G-011 재현 시작</button>
           <a id="demo-link" href="#/demo" hidden>시연 · 확인 필요</a>
         </section>
         <div class="legend">
@@ -62,7 +63,7 @@
       <h2>⑤ 확인 필요와 소명</h2><p>확인 필요는 부정 확정이 아닙니다. 증빙은 지급 요청 화면에서 접수합니다. 사유가 인정돼도 관련자 합산과 승인권한은 유지됩니다.</p>
       <h2>⑥ 서버 확정의 뜻</h2><p>규칙 계산 결과라는 뜻이며 실제 지급 확정이 아닙니다.</p>
       <h2>⑦ 코파일럿의 역할</h2><p>설명·초안만 돕습니다. 승인·반려·지급을 실행하지 않으며, 저장한 요청서는 실제 발송되지 않습니다.</p>
-      <h2>⑧ 업무 작업공간과 시연 구분</h2><p>시연은 가상 데이터로 별도 진행합니다. 종료하면 다시 열 수 없으며 A/B 시작 버튼으로 새로 시작해야 합니다. 업무 작업공간 기록은 바뀌지 않습니다.</p>
+      <h2>⑧ 업무 작업공간과 시연 구분</h2><p>시연은 가상 데이터로 별도 진행합니다. 종료하면 다시 열 수 없으며 시연 시작 버튼으로 새로 시작해야 합니다. 업무 작업공간 기록은 바뀌지 않습니다.</p>
     </dialog>
     <script type="module" src="app.js"></script>
   </body>

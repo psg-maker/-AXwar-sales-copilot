@@ -207,7 +207,13 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
   }
   const scenario = await scenarioOf(c, sid); // 전이 검사(사유 필수 등)는 원래 메모로 하고, 기록에만 시연 표시
   if (scenario) next.history.at(-1).note = demoNote(scenario, next.history.at(-1).note || '모의 처리');
-  if (action === 'handoff') {
+  // 시연 세션: 최종 승인과 같은 트랜잭션에서 rules.js의 handoff 전이를 이어서 실행(회계팀 자동 인계). 업무 작업공간은 기존처럼 수동.
+  const auto = scenario && ['team_approve', 'exec_approve'].includes(action);
+  if (auto) {
+    await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+    next = transition(next, 'handoff', { at: new Date().toISOString(), note: demoNote(scenario, '최종 승인과 함께 회계팀 자동 인계(모의) · 수취계좌 = 요청 당시 등록계좌') });
+  }
+  if (action === 'handoff' || auto) {
     next.payees = next.snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: next.snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
   }
   if (action === 'internal_review' && cause) {
@@ -216,7 +222,8 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
   }
   if (action === 'withdraw') await c.query('UPDATE request_rebates SET active = false WHERE session_id = $1 AND request_id = $2', [sid, requestId]);
   await saveReq(c, sid, next);
-  await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+  if (auto) await event(c, sid, requestId, 'handoff', '승인', next.status, next.history.at(-1).note);
+  else await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
   return next.request_id;
 }
 

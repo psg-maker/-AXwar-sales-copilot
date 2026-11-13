@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 
 const DB = process.env.TEST_DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07_scntest';
 const u = new URL(DB);
@@ -49,7 +50,7 @@ try {
   const src0 = await srcRows();
 
   // 입력 검증
-  assert.equal((await call('POST', '/api/demo-session', { sid: main, body: { scenario: 'C' } })).status, 400);
+  assert.equal((await call('POST', '/api/demo-session', { sid: main, body: { scenario: 'Z' } })).status, 400);
   assert.equal((await call('POST', '/api/demo-session', { body: { scenario: 'A' } })).status, 401, '부모 작업공간 없이 시작 불가');
 
   // ---------- A: 정상 업무 ----------
@@ -75,11 +76,16 @@ try {
   assert.equal(st.accounting.blocked.length, 3, '승인 전에는 회계 인계 차단');
   assert.equal((await act(a, 'PR-001', 'handoff')).status, 409, '승인 전 인계 거부');
   st = (await ok(call('POST', '/api/requests/batch', { sid: a, body: { action: 'team_approve', request_ids: ['PR-001', 'PR-002', 'PR-003'], note: '일괄 승인' } }))).state;
-  assert.ok(st.requests.every((r) => r.status === '승인'));
-  assert.equal(st.accounting.ready.length, 3);
-  assert.ok(st.requests[0].history.at(-1).note.startsWith('[시연]'), '시연 처리 표시');
-  st = (await ok(call('POST', '/api/requests/batch', { sid: a, body: { action: 'handoff', request_ids: ['PR-001', 'PR-002', 'PR-003'] } }))).state;
+  // 시연: 팀 전결 승인과 같은 트랜잭션에서 회계팀 자동 인계(별도 인계 조작 없음)
+  assert.ok(st.requests.every((r) => r.status === '회계 인계'), '팀 승인과 함께 자동 인계');
+  assert.deepEqual(st.requests[0].history.slice(-2).map((h) => [h.action, h.to]), [['team_approve', '승인'], ['handoff', '회계 인계']]);
+  assert.ok(st.requests[0].history.slice(-2).every((h) => h.note.startsWith('[시연]')), '시연 처리 표시');
+  assert.equal(st.accounting.ready.length, 0);
   assert.equal(st.accounting.tasks.length, 3, '승인 후 회계 업무 생성');
+  assert.equal((await act(a, 'PR-001', 'team_approve')).status, 409, '같은 승인 재요청 거부');
+  assert.equal((await act(a, 'PR-001', 'handoff')).status, 409, '이미 인계된 요청 재인계 거부');
+  assert.equal((await call('POST', '/api/requests/batch', { sid: a, body: { action: 'handoff', request_ids: ['PR-001', 'PR-002', 'PR-003'] } })).status, 409, '일괄 인계 경로도 중복 인계 거부');
+  assert.equal((await state(a)).accounting.tasks.length, 3, '중복 요청 뒤에도 요청당 인계 1건');
   assert.ok(st.accounting.tasks.every((t) => t.payees.length === 1 && t.payees[0].account.startsWith('시연 ')));
   st = (await ok(call('POST', '/api/requests/batch', { sid: a, body: { action: 'mock_paid', request_ids: ['PR-001', 'PR-002', 'PR-003'] } }))).state;
   assert.ok(st.requests.every((r) => r.status === '지급 처리 기록(모의)'));
@@ -157,8 +163,7 @@ try {
   assert.equal(st.accounting.blocked.find((x) => x.request_id === 'PR-003').reason, '임원 승인 대기');
   assert.equal((await act(b, 'PR-003', 'handoff')).status, 409, '임원 승인 대기 → 인계 차단');
   st = (await ok(act(b, 'PR-003', 'exec_approve'))).state;
-  assert.deepEqual(st.accounting.ready.map((x) => x.request_id), ['PR-003']);
-  st = (await ok(act(b, 'PR-003', 'handoff'))).state;
+  assert.equal(st.accounting.ready.length, 0, '임원 승인과 함께 자동 인계');
   assert.deepEqual(st.accounting.tasks[0].payees.map((p) => p.agency_id), ['D-961', 'D-962'], '승인 후 회계 업무 생성');
   st = (await ok(act(b, 'PR-003', 'mock_paid'))).state;
   r3 = req(st, 'PR-003');
@@ -186,12 +191,58 @@ try {
   await ok(act(B2, 'PR-001', 'receive_reply', { note: '모의 회신' }));
   st = (await ok(act(B2, 'PR-001', 'submit_exec'))).state;
   assert.match(items(st).evidence.state, /^지급 요청 화면에서 관리/);
-  await ok(act(B2, 'PR-001', 'exec_approve'));
-  st = (await ok(act(B2, 'PR-001', 'handoff'))).state;
+  st = (await ok(act(B2, 'PR-001', 'exec_approve'))).state;
   assert.match(items(st).evidence.state, /^지급 요청 화면에서 관리/, '상신 이후에도 관리 위치 유지');
   assert.equal(items(st).evidence.done, false);
   assert.equal(items(st).past.done, false, '사후 검토 없이 과거 불일치 미해결');
   await ok(call('POST', '/api/demo-session/end', { sid: B2, body: {} }));
+
+  // ---------- C: 원자료 G-011과 같은 수치의 가상 재현 ----------
+  const raw = JSON.parse(readFileSync(new URL('../server/data/w07.json', import.meta.url), 'utf8')); // 읽기 전용 대조
+  const G11 = ['D-011', 'D-024', 'D-037'];
+  const C = await ok(call('POST', '/api/demo-session', { sid: main, body: { scenario: 'C' } }));
+  const cs = C.demo_session_id;
+  st = C.state;
+  const rebKey = (r) => [r.agency_id, r.period_ym, r.rebate_amount_krw, r.sales_performance_krw, r.approval_status, r.approver].join('|');
+  const depKey = (d) => [d.agency_id, d.deposit_date, d.amount_krw].join('|');
+  assert.deepEqual(st.source.rebates.map(rebKey).sort(), raw.rebates.filter((r) => G11.includes(r.agency_id)).map(rebKey).sort(), 'C 장려금 18건 = 원자료 G-011');
+  assert.deepEqual(st.source.deposits.map(depKey).sort(), raw.deposits.filter((d) => G11.includes(d.agency_id)).map(depKey).sort(), 'C 입금 4건 = 원자료 G-011');
+  assert.ok(st.source.agencies.every((x) => /가상/.test(x.agency_name) && !raw.agencies.some((o) => o.agency_name === x.agency_name || o.bank_account_no === x.bank_account_no || o.representative_name === x.representative_name)), 'C 상호·대표자·계좌는 가상');
+  assert.deepEqual(st.groups.map((g) => [g.group_id, g.members.join('·')]), [['G-011', 'D-011·D-024·D-037']]);
+  const cJun = st.checks.find((c) => c.unit_id === 'G-011' && c.period_ym === '2026-06');
+  const mJun = (await state(main)).checks.find((c) => c.unit_id === 'G-011' && c.period_ym === '2026-06');
+  assert.deepEqual([cJun.total_krw, cJun.pending_count, cJun.required], [3888097, 3, '영업임원']);
+  assert.deepEqual([mJun.total_krw, mJun.pending_count, mJun.required], [cJun.total_krw, cJun.pending_count, cJun.required], '원본과 같은 6월 판정');
+  assert.deepEqual(st.checks.filter((c) => c.mismatch).map((c) => c.period_ym), ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05']);
+  assert.deepEqual(st.flags.map((f) => f.agency_id), ['D-024', 'D-024'], '입금 계좌 정황 2건');
+  st = (await ok(call('POST', '/api/requests', { sid: cs, body: { unit_ids: ['G-011'] } }))).state;
+  const rc = req(st, 'PR-001');
+  assert.deepEqual([rc.status, rc.required, rc.total_krw], ['소명 대기', '영업임원', 3888097]);
+  assert.equal(st.accounting.tasks.length, 0, '승인 전 회계 인계 0건');
+  assert.equal((await act(cs, 'PR-001', 'exec_approve')).status, 409, '소명 미비 → 승인·인계 차단');
+  for (const e of rc.evidence) await ok(evidence(cs, 'PR-001', e.id, '받음'));
+  await ok(act(cs, 'PR-001', 'receive_reply', { note: '모의 회신' }));
+  st = (await ok(act(cs, 'PR-001', 'submit_exec'))).state;
+  assert.equal(st.accounting.tasks.length, 0, '임원 승인 대기 → 인계 0건');
+  const ver = req(st, 'PR-001').version;
+  const both = await Promise.all([1, 2].map(() => act(cs, 'PR-001', 'exec_approve', { expected_version: ver })));
+  assert.deepEqual(both.map((x) => x.status).sort(), [200, 409], '동시 승인 2회 → 1회만 성공');
+  st = await state(cs);
+  assert.equal(st.accounting.tasks.length, 1, '임원 승인 후 별도 조작 없이 인계 1건');
+  assert.deepEqual(st.accounting.tasks[0].payees.map((x) => [x.agency_id, Number(x.amount_krw)]), [['D-011', 1373515], ['D-024', 1189046], ['D-037', 1325536]]);
+  {
+    const c = new pg.Client({ connectionString: DB }); await c.connect();
+    const ev = (await c.query("SELECT action, count(*)::int n FROM request_events WHERE session_id = $1 AND action IN ('exec_approve','handoff') GROUP BY action ORDER BY action", [cs])).rows;
+    await c.end();
+    assert.deepEqual(ev, [{ action: 'exec_approve', n: 1 }, { action: 'handoff', n: 1 }], '승인·인계 이벤트 각 1건');
+  }
+  st = (await ok(act(cs, 'PR-001', 'mock_paid'))).state;
+  assert.equal(req(st, 'PR-001').status, '지급 처리 기록(모의)');
+  const cpC = await ok(call('POST', '/api/copilot', { sid: cs, body: { question: 'G-011 6월 합계 얼마야?' } }));
+  assert.match(cpC.answer, /한결상사/); assert.doesNotMatch(JSON.stringify(cpC), /금강상사|성일상사|대륙상사|박상현/, 'C 코파일럿에 원본 상호 없음');
+  const cpM = await ok(call('POST', '/api/copilot', { sid: main, body: { question: 'G-011 6월 합계 얼마야?' } }));
+  assert.doesNotMatch(JSON.stringify(cpM), /한결상사|두리상사|미르상사|윤가온/, '업무 작업공간 코파일럿에 C 상호 없음');
+  await ok(call('POST', '/api/demo-session/end', { sid: cs, body: {} }));
 
   // 격리: 다른 업무 작업공간은 B 상태를 보지 못하고, 업무 작업공간·원자료는 불변
   const other = (await ok(call('POST', '/api/session', { body: {} }))).state;
@@ -217,7 +268,7 @@ try {
   await stop(); log = ''; await start();
   assert.equal((await call('GET', '/api/state', { sid: a })).status, 410);
   assert.equal(sig(await state(main)), mainSig);
-  console.log('test-scenario: 모두 통과 (A 정상·B 조건 변경·회계 영향·종료·복원 거부·격리·원자료 불변)');
+  console.log('test-scenario: 모두 통과 (A 정상·B 조건 변경·C G-011 재현·자동 인계·회계 영향·종료·복원 거부·격리·원자료 불변)');
 } catch (e) {
   console.error(log.slice(-2000));
   throw e;

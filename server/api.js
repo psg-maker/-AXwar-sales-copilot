@@ -77,7 +77,7 @@ export async function handleApi(req, res, pathname) {
     if (m === 'POST' && pathname === '/api/demo-session') {
       const body = await readJson(req);
       allowOnly(body, ['scenario']);
-      if (!SCENARIO_IDS.includes(body.scenario)) throw new HttpError(400, 'BAD_INPUT', '시나리오는 A 또는 B입니다.');
+      if (!SCENARIO_IDS.includes(body.scenario)) throw new HttpError(400, 'BAD_INPUT', '시나리오는 A, B, C 중 하나입니다.');
       const out = await tx(async (c) => {
         const parent = await W.lockSession(c, sid);
         if (parent.scenario) throw new HttpError(403, 'DEMO_NESTED', '시연 세션 안에서 다른 시연을 시작할 수 없습니다.');

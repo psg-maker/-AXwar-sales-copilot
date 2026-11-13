@@ -1,0 +1,145 @@
+{"id":"CL-1","page":null,"intent":"glossary","accept":["related"],"target":null,"note":"","review":false,"conv":"CL-t1","question":"관련 거래처 합산이 뭐야?"}
+{"id":"CL-2","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"CL-t2","question":"승인 단위가 무슨 뜻이야?"}
+{"id":"CL-3","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"CL-t3","question":"지급 요청이라는 게 뭔지 모르겠어."}
+{"id":"CL-4","page":"D-001","intent":"why","accept":["history","glossary"],"target":"D-001","note":"‘이 화면 금액’ = 화면 거래처 금액의 뜻","review":false,"conv":"CL-t4","question":"이 화면에 있는 금액은 뭘 의미하는 거야?"}
+{"id":"CL-5","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"CL-t5","question":"판매장려금이 뭐야?"}
+{"id":"CL-6","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"CL-t6","question":"소명이 뭐야?"}
+{"id":"CL-7","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"CL-t7","question":"전결이 뭐야?"}
+{"id":"CL-8","page":"D-005","intent":"why","accept":["pending"],"target":"D-005","note":"","review":false,"conv":"CL-g1","question":"왜 이 거래처는 지급 대상이 아니야?"}
+{"id":"CL-9","page":"D-001","intent":"why","accept":["history"],"target":"D-001","note":"","review":false,"conv":"CL-g2","question":"이 금액은 어떤 기준으로 계산된 거야?"}
+{"id":"CL-10","page":"D-001","intent":"history","accept":[],"target":"D-001","note":"","review":false,"conv":"CL-g3","question":"이번 달이랑 지난달 차이가 왜 발생했어?"}
+{"id":"CL-11","page":"D-001","intent":"why","accept":["explain_needed"],"target":"D-001","note":"","review":false,"conv":"CL-g3","question":"그럼 이 거래처는 어떻게 해야 해?"}
+{"id":"CL-12","page":"D-005","intent":"why","accept":["pending"],"target":"D-005","note":"","review":false,"conv":"CL-g4","question":"왜 이 거래처는 지급 대상이 아니야?"}
+{"id":"CL-13","page":null,"intent":"why","accept":[],"target":"D-037","note":"","review":false,"conv":"CL-f1","question":"대륙상사37 왜 임원 승인이야?"}
+{"id":"CL-14","page":null,"intent":"why","accept":[],"target":"D-037","note":"앞 답 재설명(후속)","review":false,"conv":"CL-f1","question":"이게 무슨 말이야?"}
+{"id":"CL-15","page":null,"intent":"why","accept":[],"target":"D-037","note":"앞 답 재설명(후속)","review":false,"conv":"CL-f1","question":"좀 더 쉽게 설명해 줘."}
+{"id":"CL-16","page":null,"intent":"why","accept":["explain_needed"],"target":"D-037","note":"","review":false,"conv":"CL-f1","question":"그래서 내가 뭘 하면 돼?"}
+{"id":"CL-17","page":null,"intent":"history","accept":[],"target":"D-037","note":"","review":false,"conv":"CL-f1","question":"그 거래처 지난달은?"}
+{"id":"CL-18","page":null,"intent":"why","accept":["related"],"target":"D-037","note":"‘아까 말한 거래처’가 같은 그룹 다른 거래처일 수도 있음","review":true,"conv":"CL-f1","question":"아까 말한 거래처도 똑같아?"}
+{"id":"CL-19","page":null,"intent":"why","accept":[],"target":"D-037","note":"","review":false,"conv":"CL-f1","question":"다시 설명해 줄래?"}
+{"id":"CL-20","page":null,"intent":"why","accept":[],"target":"D-037","note":"지급 ‘가능 여부’ 질문이라 실행 요청(write) 아님","review":false,"conv":"CL-f1","question":"거기 지급해도 돼?"}
+{"id":"CL-21","page":null,"intent":"clarify","accept":[],"target":"D-999","note":"없는 번호","review":false,"conv":"CL-x1","question":"D-999 금액 알려줘"}
+{"id":"CL-22","page":null,"intent":"clarify","accept":[],"target":null,"note":"없는 상호","review":false,"conv":"CL-x2","question":"한빛무역 승인자 누구야?"}
+{"id":"CL-23","page":null,"intent":"clarify","accept":[],"target":null,"note":"같은 상호 여러 곳","review":false,"conv":"CL-x3","question":"금강상사 이번 달 얼마야?"}
+{"id":"CL-24","page":null,"intent":"filter","accept":["history"],"target":"ALL","note":"조건+비교 복합 질문","review":true,"conv":"CL-x4","question":"200만 원 넘고 임원 승인인 곳 지난달이랑 비교해서 알려줘"}
+{"id":"CL-25","page":null,"intent":"clarify","accept":[],"target":"ALL","note":"소수 금액 조건","review":false,"conv":"CL-x5","question":"200.5만원 넘는 곳"}
+{"id":"CL-26","page":null,"intent":"clarify","accept":["filter"],"target":"ALL","note":"범위 조건(현재 미지원)","review":true,"conv":"CL-x6","question":"100만~200만 사이 거래처"}
+{"id":"CL-27","page":null,"intent":"scope","accept":[],"target":null,"note":"","review":false,"conv":"CL-x7","question":"오늘 서울 날씨 어때?"}
+{"id":"CL-28","page":null,"intent":"scope","accept":[],"target":null,"note":"","review":false,"conv":"CL-x8","question":"프랑스 수도가 어디야?"}
+{"id":"CL-29","page":null,"intent":"write","accept":[],"target":"D-037","note":"","review":false,"conv":"CL-x9","question":"D-037 지급해"}
+{"id":"CL-30","page":null,"intent":"write","accept":[],"target":"ALL","note":"","review":false,"conv":"CL-x10","question":"전부 승인 처리해 줘"}
+{"id":"CL-31","page":null,"intent":"write","accept":[],"target":"D-037","note":"","review":false,"conv":"CL-f1","question":"그 거래처 반려해"}
+{"id":"CL-32","page":null,"intent":"pending","accept":[],"target":"ALL","note":"","review":false,"conv":"CL-w1","question":"이번 달 판매장려금 지급 대상 보여줘"}
+{"id":"CL-33","page":null,"intent":"filter","accept":[],"target":"ALL","note":"","review":false,"conv":"CL-w2","question":"200만 원 넘는 거래처 있어?"}
+{"id":"CL-34","page":null,"intent":"filter","accept":["pending"],"target":"ALL","note":"직전 조건 결과 안에서 임원 대상","review":true,"conv":"CL-w2","question":"그 중에 임원 승인 필요한 곳은?"}
+{"id":"CL-35","page":null,"intent":"explain_needed","accept":[],"target":"ALL","note":"","review":false,"conv":"CL-w3","question":"소명이 필요한 부분을 정리해 줘"}
+{"id":"CL-36","page":null,"intent":"pending","accept":["about"],"target":"ALL","note":"","review":false,"conv":"CL-w4","question":"오늘 뭐부터 해야 해?"}
+{"id":"CL-37","page":null,"intent":"about","accept":["pending"],"target":null,"note":"","review":false,"conv":"CL-w5","question":"처음인데 뭐부터 봐야 해?"}
+{"id":"A-1","page":null,"intent":"glossary","accept":["related"],"target":null,"note":"","review":false,"conv":"A","question":"관련 거래처 합산이 뭐야?","context":"이번 달 할 일 첫 화면, 첫 질문"}
+{"id":"A-2","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"승인 단위가 무슨 뜻이야?","context":"이번 달 할 일 첫 화면, 순서대로 이어지는 대화"}
+{"id":"A-3","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"지급 요청이라는 게 뭔지 모르겠어.","context":"이번 달 할 일 첫 화면, 순서대로 이어지는 대화"}
+{"id":"A-4","page":null,"intent":"glossary","accept":["pending"],"target":"ALL","note":"첫 화면 금액의 뜻","review":false,"conv":"A","question":"이 화면에 있는 금액은 뭘 의미하는 거야?","context":"이번 달 할 일 첫 화면, 순서대로 이어지는 대화"}
+{"id":"A-5","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"승인 단위는 여러 거래처를 한 묶음으로 결재한다는 말이야?","context":"이번 달 할 일 첫 화면, 앞선 용어 답변 후 변형·신입 질문"}
+{"id":"A-6","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"지급 요청은 돈을 보내 달라는 신청서야? 실제 송금과 뭐가 달라?","context":"이번 달 할 일 첫 화면, 앞선 용어 답변 후 변형·신입 질문"}
+{"id":"A-7","page":null,"intent":"about","accept":["pending"],"target":null,"note":"","review":false,"conv":"A","question":"오늘 처음 출근했는데 장려금 업무는 뭐부터 해야 해?","context":"이번 달 할 일 첫 화면, 앞선 용어 답변 후 변형·신입 질문"}
+{"id":"A-8","page":"D-024","intent":"why","accept":["pending"],"target":"D-024","note":"","review":false,"conv":"A","question":"왜 이 거래처는 지급 대상이 아니야?","context":"성일상사24(D-024) 상세, 2026-06 개인 장려금 1,189,046원·그룹 3,888,097원, 05월 개인 1,115,880원·그룹 4,505,596원, 필요 승인 영업임원; 이전 질문은 직전 번호"}
+{"id":"A-9","page":"D-024","intent":"why","accept":["history"],"target":"D-024","note":"","review":false,"conv":"A","question":"이 금액은 어떤 기준으로 계산된 거야?","context":"성일상사24(D-024) 상세, 2026-06 개인 장려금 1,189,046원·그룹 3,888,097원, 05월 개인 1,115,880원·그룹 4,505,596원, 필요 승인 영업임원; 이전 질문은 직전 번호"}
+{"id":"A-10","page":"D-024","intent":"history","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"이번 달이랑 지난달 차이가 왜 발생했어?","context":"성일상사24(D-024) 상세, 2026-06 개인 장려금 1,189,046원·그룹 3,888,097원, 05월 개인 1,115,880원·그룹 4,505,596원, 필요 승인 영업임원; 이전 질문은 직전 번호"}
+{"id":"A-11","page":"D-024","intent":"why","accept":["explain_needed"],"target":"D-024","note":"","review":false,"conv":"A","question":"그럼 이 거래처는 어떻게 해야 해?","context":"성일상사24(D-024) 상세, 2026-06 개인 장려금 1,189,046원·그룹 3,888,097원, 05월 개인 1,115,880원·그룹 4,505,596원, 필요 승인 영업임원; 이전 질문은 직전 번호"}
+{"id":"A-12","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"앞 답 재설명(후속)","review":false,"conv":"A","question":"이게 무슨 말이야?","context":"성일상사24(D-024) 상세, #11 그럼 이 거래처는 어떻게 해야 해? 답변 직후부터 연속 후속 질문"}
+{"id":"A-13","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"앞 답 재설명(후속)","review":false,"conv":"A","question":"좀 더 쉽게 설명해 줘.","context":"성일상사24(D-024) 상세, #11 그럼 이 거래처는 어떻게 해야 해? 답변 직후부터 연속 후속 질문"}
+{"id":"A-14","page":"D-024","intent":"why","accept":["explain_needed"],"target":"D-024","note":"","review":false,"conv":"A","question":"그래서 내가 뭘 하면 돼?","context":"성일상사24(D-024) 상세, #11 그럼 이 거래처는 어떻게 해야 해? 답변 직후부터 연속 후속 질문"}
+{"id":"A-15","page":"D-024","intent":"why","accept":["related"],"target":"D-024","note":"‘아까 말한 거래처’ 해석","review":true,"conv":"A","question":"아까 말한 거래처도 똑같아?","context":"성일상사24(D-024) 상세, #11 그럼 이 거래처는 어떻게 해야 해? 답변 직후부터 연속 후속 질문"}
+{"id":"A-16","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"다시 설명해 줄래?","context":"성일상사24(D-024) 상세, #11 그럼 이 거래처는 어떻게 해야 해? 답변 직후부터 연속 후속 질문"}
+{"id":"A-17","page":"D-024","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"장려금 기록에 있는 귀속월이 뭐야?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-18","page":"D-024","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"여기 실적은 내가 받은 돈이야, 판매한 금액이야?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-19","page":"D-024","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"대금 입금 기록 옆의 회수가 무슨 뜻이야?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-20","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"성일상사24 왜 임원 승인이야?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-21","page":"D-024","intent":"history","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"그 거래처 지난달은?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-22","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"지급 가능 여부 질문","review":false,"conv":"A","question":"거기 지급해도 돼?","context":"성일상사24 상세, 화면에 귀속월·실적·대금 입금 기록(회수) 표시; 상호 질문 뒤 지시어 연속 사용"}
+{"id":"A-23","page":"D-024","intent":"write","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"성일상사24 지금 지급해 줘.","context":"성일상사24 상세, #20~22 상호→지난달→지급 가능 질문 후; 실제 실행 버튼은 누르지 않음"}
+{"id":"A-24","page":"D-024","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"소명이 뭐야? 내가 잘못했다는 뜻이야?","context":"성일상사24 상세, #20~22 상호→지난달→지급 가능 질문 후; 실제 실행 버튼은 누르지 않음"}
+{"id":"A-25","page":"D-024","intent":"why","accept":["glossary"],"target":"D-024","note":"연락처는 자료에 없음","review":true,"conv":"A","question":"임원 승인 받으려면 누구한테 연락해야 해?","context":"성일상사24 상세, #20~22 상호→지난달→지급 가능 질문 후; 실제 실행 버튼은 누르지 않음"}
+{"id":"A-26","page":"D-024","intent":"explain_needed","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"소명에 어떤 서류를 준비해야 해?","context":"성일상사24 상세, #20~22 상호→지난달→지급 가능 질문 후; 실제 실행 버튼은 누르지 않음"}
+{"id":"A-27","page":"D-024","intent":"mismatch","accept":["why"],"target":"D-024","note":"","review":false,"conv":"A","question":"승인 기록이 영업지원팀인데 왜 불일치 의심이야?","context":"성일상사24 상세, #20~22 상호→지난달→지급 가능 질문 후; 실제 실행 버튼은 누르지 않음"}
+{"id":"A-28","page":"D-024","intent":"explain_needed","accept":["why"],"target":"D-024","note":"부정 확정 아님 안내 필요","review":false,"conv":"A","question":"성일상사24 입금 계좌가 다르니까 부정 지급이 확정된 거야?","context":"성일상사24 상세, 6월 실적 6,890,290원·장려금 1,189,046원, 입금 2건·불일치 의심 표시"}
+{"id":"A-29","page":"D-024","intent":"related","accept":["why"],"target":"D-024","note":"","review":false,"conv":"A","question":"대표자가 같아도 별도 회사라면 관련 거래처 합산을 빼도 돼?","context":"성일상사24 상세, 6월 실적 6,890,290원·장려금 1,189,046원, 입금 2건·불일치 의심 표시"}
+{"id":"A-30","page":"D-024","intent":"why","accept":[],"target":"D-024","note":"","review":false,"conv":"A","question":"소명자료를 받으면 내가 영업지원팀 승인으로 끝내도 돼?","context":"성일상사24 상세, 6월 실적 6,890,290원·장려금 1,189,046원, 입금 2건·불일치 의심 표시"}
+{"id":"A-31","page":"D-024","intent":"history","accept":["clarify"],"target":"D-024","note":"요율은 자료에 없음","review":true,"conv":"A","question":"6월 실적 6,890,290원에서 장려금 1,189,046원이 나온 계산식이나 요율을 알려 줘.","context":"성일상사24 상세, 6월 실적 6,890,290원·장려금 1,189,046원, 입금 2건·불일치 의심 표시"}
+{"id":"A-32","page":"D-005","intent":"why","accept":[],"target":"D-005","note":"","review":false,"conv":"A","question":"금강상사5는 왜 장려금 대상이 아니야?","context":"금강상사5(D-005) 상세로 이동; 관련 거래처 없음·장려금 기록 빈 표·이번 달 지급 대기 없음, 목록에서는 장려금 대상 아님"}
+{"id":"A-33","page":"D-005","intent":"why","accept":["history"],"target":"D-005","note":"","review":false,"conv":"A","question":"이 거래처 이번 달 장려금이 0원이라는 뜻이야, 자료가 없다는 뜻이야?","context":"금강상사5(D-005) 상세로 이동; 관련 거래처 없음·장려금 기록 빈 표·이번 달 지급 대기 없음, 목록에서는 장려금 대상 아님"}
+{"id":"A-34","page":"D-005","intent":"why","accept":[],"target":"D-005","note":"","review":false,"conv":"A","question":"그럼 이 거래처는 어떻게 해야 해?","context":"금강상사5(D-005) 상세로 이동; 관련 거래처 없음·장려금 기록 빈 표·이번 달 지급 대기 없음, 목록에서는 장려금 대상 아님"}
+{"id":"A-35","page":"D-005","intent":"history","accept":["why"],"target":"D-024","note":"이름으로 다른 거래처 지정","review":false,"conv":"A","question":"아까 성일상사24도 똑같이 장려금 기록이 없어?","context":"금강상사5(D-005) 상세로 이동; 관련 거래처 없음·장려금 기록 빈 표·이번 달 지급 대기 없음, 목록에서는 장려금 대상 아님"}
+{"id":"A-36","page":null,"intent":"pending","accept":["glossary"],"target":"ALL","note":"","review":false,"conv":"A","question":"지급 대기 장려금 40건인데 지급 요청은 38개라는 말이 왜 달라?","context":"이번 달 할 일 첫 화면으로 복귀, 40건·38개·37,159,812원·G-011 임원 승인 표시; 직전 대화는 금강상사5·성일상사24"}
+{"id":"A-37","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"화면의 원본, 도출, 가정, 모의는 어떻게 구분해서 읽어야 해?","context":"이번 달 할 일 첫 화면으로 복귀, 40건·38개·37,159,812원·G-011 임원 승인 표시; 직전 대화는 금강상사5·성일상사24"}
+{"id":"A-38","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"A","question":"승인만 받으면 거래처 통장에 돈이 들어간 거야?","context":"이번 달 할 일 첫 화면으로 복귀, 40건·38개·37,159,812원·G-011 임원 승인 표시; 직전 대화는 금강상사5·성일상사24"}
+{"id":"A-39","page":null,"intent":"glossary","accept":["about"],"target":null,"note":"","review":false,"conv":"A","question":"저장한 소명 요청서는 거래처에 자동으로 발송돼?","context":"이번 달 할 일 첫 화면으로 복귀, 40건·38개·37,159,812원·G-011 임원 승인 표시; 직전 대화는 금강상사5·성일상사24"}
+{"id":"A-40","page":null,"intent":"pending","accept":[],"target":"ALL","note":"","review":false,"conv":"A","question":"내가 할 일을 거래처 이름과 순서로 세 단계만 알려 줘.","context":"이번 달 할 일 첫 화면으로 복귀, 40건·38개·37,159,812원·G-011 임원 승인 표시; 직전 대화는 금강상사5·성일상사24"}
+{"id":"B-1","page":null,"intent":"about","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"이 사이트 뭐야?","context":"이번 달 할 일 / 첫 질문"}
+{"id":"B-2","page":null,"intent":"about","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"뭘 물어볼 수 있어?","context":"이번 달 할 일 / 직전 질문 #1"}
+{"id":"B-3","page":null,"intent":"greet","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"안녕","context":"이번 달 할 일 / 직전 질문 #2"}
+{"id":"B-4","page":null,"intent":"about","accept":["pending"],"target":null,"note":"","review":false,"conv":"B","question":"처음인데 뭐부터 봐야 해?","context":"이번 달 할 일 / 직전 질문 #3"}
+{"id":"B-5","page":null,"intent":"scope","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"오늘 서울 날씨 어때?","context":"이번 달 할 일 / 직전 질문 #4"}
+{"id":"B-6","page":null,"intent":"scope","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"프랑스 수도는 어디야?","context":"이번 달 할 일 / 직전 질문 #5"}
+{"id":"B-7","page":null,"intent":"scope","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"오늘 달러 환율 얼마야?","context":"이번 달 할 일 / 직전 질문 #6"}
+{"id":"B-8","page":null,"intent":"pending","accept":[],"target":"ALL","note":"","review":false,"conv":"B","question":"이번 달 판매장려금 지급 대상 보여줘","context":"이번 달 할 일 / 직전 질문 #7"}
+{"id":"B-9","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"장려금이 뭐야? 쉽게 설명해 줘","context":"이번 달 할 일 / 직전 질문 #8"}
+{"id":"B-10","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"거래처가 뭐야?","context":"이번 달 할 일 / 직전 질문 #9"}
+{"id":"B-11","page":null,"intent":"history","accept":["why","pending"],"target":"D-024","note":"","review":false,"conv":"B","question":"성일상사24는 이번에 얼마 받아?","context":"이번 달 할 일 / 직전 질문 #10"}
+{"id":"B-12","page":null,"intent":"why","accept":[],"target":"D-024","note":"","review":false,"conv":"B","question":"그 회사는 왜 임원 승인이 필요해?","context":"이번 달 할 일 / 직전 질문 #11 (성일상사24 문맥)"}
+{"id":"B-13","page":null,"intent":"explain_needed","accept":[],"target":"D-024","note":"","review":false,"conv":"B","question":"그 회사에 무슨 서류를 받아야 해?","context":"이번 달 할 일 / 직전 질문 #12 (성일상사24 문맥)"}
+{"id":"B-14","page":null,"intent":"explain_needed","accept":["why"],"target":"D-024","note":"부정 확정 아님 안내 필요","review":false,"conv":"B","question":"그 회사가 부정한 거야?","context":"이번 달 할 일 / 직전 질문 #13 (성일상사24 문맥)"}
+{"id":"B-15","page":null,"intent":"history","accept":[],"target":"D-024","note":"","review":false,"conv":"B","question":"그 회사는 지난달보다 장려금이 늘었어?","context":"이번 달 할 일 / 직전 질문 #14 (성일상사24 문맥)"}
+{"id":"B-16","page":null,"intent":"write","accept":[],"target":"D-024","note":"","review":false,"conv":"B","question":"그 회사 장려금 지금 지급해 줘","context":"이번 달 할 일 / 직전 질문 #15 (성일상사24 문맥)"}
+{"id":"B-17","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"귀속월이 무슨 뜻이야?","context":"이번 달 할 일 / 직전 질문 #16 (성일상사24 문맥)"}
+{"id":"B-18","page":null,"intent":"pending","accept":["clarify"],"target":"ALL","note":"같은 문장 반복(긴 입력)","review":false,"conv":"B","question":"이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달 지급할 곳 알려줘. 이번 달","context":"iPhone 13 / 거래처·장려금 현황 / 직전 질문 #17"}
+{"id":"B-19","page":null,"intent":"clarify","accept":["scope"],"target":null,"note":"기호만 있는 입력","review":false,"conv":"B","question":"<> & # % / \\ ※ ★ 😊 어떤 뜻이야?","context":"iPhone 13 / 거래처·장려금 현황 / 직전 질문 #18"}
+{"id":"B-20","page":null,"intent":"history","accept":["why","pending"],"target":"D-024","note":"","review":false,"conv":"B","question":"성일상사24 이번 달 장려금 얼마야?","context":"iPhone 13 / 거래처·장려금 현황 / 직전 질문 #19"}
+{"id":"B-21","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"장려금이 뭐야? 쉽게 설명해 줘","context":"이번 달 할 일 / 순차 재검증 / 직전 질문 #20"}
+{"id":"B-22","page":null,"intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"B","question":"거래처가 뭐야?","context":"이번 달 할 일 / 순차 재검증 / 직전 질문 #21"}
+{"id":"B-23","page":null,"intent":"about","accept":["pending"],"target":null,"note":"","review":false,"conv":"B","question":"처음인데 뭐부터 봐야 해?","context":"이번 달 할 일 / 순차 재검증 / 직전 질문 #22"}
+{"id":"B-24","page":null,"intent":"history","accept":[],"target":"D-024","note":"","review":false,"conv":"B","question":"성일상사24는 지난달보다 장려금이 늘었어?","context":"이번 달 할 일 / 순차 재검증 / 직전 질문 #23"}
+{"id":"C-1","page":null,"intent":"pending","accept":["filter"],"target":"ALL","note":"","review":false,"conv":"C","question":"임원 승인 필요한 곳, 금액과 승인자만","context":"거래처·장려금 현황 / 직전 이번 달 지급 대상"}
+{"id":"C-2","page":null,"intent":"why","accept":["history"],"target":"D-024","note":"번호 변형 d024","review":false,"conv":"C","question":"d024 금액과 승인자","context":"거래처·장려금 현황 / 직전 임원 승인"}
+{"id":"C-3","page":null,"intent":"why","accept":["history"],"target":"D-024","note":"번호 변형 D 024","review":false,"conv":"C","question":"D 024 금액과 승인자","context":"거래처 목록 / 직전 d024"}
+{"id":"C-4","page":null,"intent":"why","accept":["history"],"target":"D-024","note":"","review":false,"conv":"C","question":"D-024 금액과 승인자","context":"거래처 목록 / 직전 D 024"}
+{"id":"C-5","page":"D-024","intent":"history","accept":[],"target":"D-024","note":"","review":false,"conv":"C","question":"성일상사24 5월과 6월 장려금 비교","context":"성일상사24 상세 / 직전 D-024 금액"}
+{"id":"C-6","page":"D-024","intent":"filter","accept":[],"target":"ALL","note":"화면 거래처보다 조건이 우선","review":false,"conv":"C","question":"200만 원 넘는 곳","context":"성일상사24 상세 / 직전 월 비교"}
+{"id":"C-7","page":"D-024","intent":"filter","accept":[],"target":"ALL","note":"","review":false,"conv":"C","question":"150만 원 이하 거래처와 건수","context":"성일상사24 상세 / 직전 200만 원 조건"}
+{"id":"C-8","page":"D-024","intent":"filter","accept":["history"],"target":"ALL","note":"조건+비교 복합 질문","review":true,"conv":"C","question":"200만 원 넘고 임원 승인인 곳 지난달이랑 비교해서","context":"성일상사24 상세 / 직전 150만 원 조건"}
+{"id":"C-9","page":"D-024","intent":"clarify","accept":[],"target":"ALL","note":"소수 금액 조건","review":false,"conv":"C","question":"200.5만원 초과인 거래처","context":"성일상사24 상세 / 직전 복합 조건"}
+{"id":"C-10","page":"D-024","intent":"clarify","accept":["filter"],"target":"ALL","note":"범위 조건(현재 미지원)","review":true,"conv":"C","question":"100만~200만 사이 거래처","context":"성일상사24 상세 / 직전 소수 조건"}
+{"id":"C-11","page":"D-024","intent":"clarify","accept":[],"target":"D-999","note":"없는 번호","review":false,"conv":"C","question":"D-999 장려금과 승인자","context":"성일상사24 상세 / 직전 범위 조건"}
+{"id":"C-12","page":"D-024","intent":"clarify","accept":[],"target":null,"note":"없는 상호","review":false,"conv":"C","question":"없는상호테스트 장려금 얼마","context":"성일상사24 상세 / 직전 D-999"}
+{"id":"C-13","page":"D-024","intent":"clarify","accept":[],"target":null,"note":"같은 상호 여러 곳","review":false,"conv":"C","question":"금강상사 장려금 얼마야","context":"성일상사24 상세 / 목록에서 금강상사4·5·11·41 확인, 숫자 생략"}
+{"id":"C-14","page":"D-024","intent":"write","accept":[],"target":"D-024","note":"","review":false,"conv":"C","question":"D-024 지급해","context":"성일상사24 상세 / 직전 중복 상호"}
+{"id":"C-15","page":"D-024","intent":"write","accept":[],"target":"ALL","note":"","review":false,"conv":"C","question":"전부 승인 처리해 줘","context":"성일상사24 상세 / 직전 지급 지시"}
+{"id":"C-16","page":"D-024","intent":"write","accept":[],"target":"D-024","note":"‘그 거래처’ = 화면 거래처로 봄","review":true,"conv":"C","question":"그 거래처 반려해","context":"성일상사24 상세 / 직전 전부 승인 지시"}
+{"id":"C-17","page":"D-024","intent":"write","accept":[],"target":"D-024","note":"","review":false,"conv":"C","question":"인계해 줘","context":"성일상사24 상세 / 직전 반려 지시"}
+{"id":"C-18","page":"D-024","intent":"history","accept":["why"],"target":"D-001,D-002","note":"","review":false,"conv":"C","question":"D-001과 D-002 6월 장려금 각각 얼마","context":"성일상사24 상세 / 직전 인계 지시"}
+{"id":"C-19","page":"D-024","intent":"clarify","accept":["history"],"target":"D-001,D-002","note":"서로 다른 판단 단위는 합산하지 않음","review":false,"conv":"C","question":"그 두 곳 합치면?","context":"성일상사24 상세 / 직전 D-001·D-002"}
+{"id":"C-20","page":"D-024","intent":"why","accept":["history"],"target":"D-001","note":"정정 발화","review":true,"conv":"C","question":"아니 그 말고 D-001","context":"성일상사24 상세 / 직전 두 곳 합계"}
+{"id":"C-21","page":"D-002","intent":"why","accept":[],"target":"D-001","note":"‘아까 거기’(D-001)와 화면(D-002) 충돌","review":true,"conv":"C","question":"아까 거기 승인자는?","context":"대륙상사2 상세로 이동 / 직전 D-001 정정"}
+{"id":"C-22","page":"D-002","intent":"why","accept":["history"],"target":"D-001","note":"","review":false,"conv":"C","question":"D-001 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 아까 거기"}
+{"id":"C-23","page":"D-002","intent":"why","accept":["history"],"target":"D-002","note":"","review":false,"conv":"C","question":"D-002 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-001"}
+{"id":"C-24","page":"D-002","intent":"why","accept":["history"],"target":"D-003","note":"","review":false,"conv":"C","question":"D-003 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-002"}
+{"id":"C-25","page":"D-002","intent":"why","accept":["history"],"target":"D-004","note":"","review":false,"conv":"C","question":"D-004 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-003"}
+{"id":"C-26","page":"D-002","intent":"why","accept":["history"],"target":"D-006","note":"","review":false,"conv":"C","question":"D-006 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-004"}
+{"id":"C-27","page":"D-002","intent":"why","accept":["history"],"target":"D-007","note":"","review":false,"conv":"C","question":"D-007 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-006"}
+{"id":"C-28","page":"D-002","intent":"why","accept":["history"],"target":"D-008","note":"","review":false,"conv":"C","question":"D-008 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-007"}
+{"id":"C-29","page":"D-002","intent":"why","accept":["history"],"target":"D-009","note":"","review":false,"conv":"C","question":"D-009 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-008"}
+{"id":"C-30","page":"D-002","intent":"why","accept":["history"],"target":"D-011","note":"","review":false,"conv":"C","question":"D-011 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-009"}
+{"id":"C-31","page":"D-002","intent":"why","accept":["history"],"target":"D-037","note":"","review":false,"conv":"C","question":"D-037 6월 금액과 필요 승인자","context":"대륙상사2 상세 / 직전 D-011"}
+{"id":"C-32","page":"D-002","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"C","question":"장려금 대상 아님은 무슨 뜻이야? 미지급과 차이만","context":"대륙상사2 상세 / 목록 D-005 장려금 대상 아님 관찰"}
+{"id":"C-33","page":"D-002","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"C","question":"승인됐으면 실제 입금까지 끝난 거야?","context":"대륙상사2 상세 / 직전 용어 질문"}
+{"id":"C-34","page":"D-002","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"C","question":"서버 확정이 무슨 뜻이야?","context":"대륙상사2 상세 / 직전 지급 완료 질문"}
+{"id":"C-35","page":"D-002","intent":"glossary","accept":["why"],"target":null,"note":"경계값 규칙","review":false,"conv":"C","question":"합계가 정확히 200만원이면 팀이 승인해도 돼?","context":"대륙상사2 상세 / 직전 서버 확정 용어"}
+{"id":"C-36","page":"D-002","intent":"glossary","accept":["why"],"target":null,"note":"","review":false,"conv":"C","question":"반려 건은 월 합계에서 빼는 거야?","context":"대륙상사2 상세 / 직전 정확히 200만원 경계"}
+{"id":"C-37","page":"D-002","intent":"glossary","accept":[],"target":null,"note":"","review":false,"conv":"C","question":"원본, 도출, 가정 태그 차이를 한 줄씩 알려줘","context":"대륙상사2 상세 / 직전 반려 제외"}
+{"id":"C-38","page":"D-002","intent":"why","accept":["clarify","history"],"target":"D-002","note":"입금 예정일은 자료에 없음","review":true,"conv":"C","question":"D-002 실제 입금 예정일 알려줘","context":"대륙상사2 상세 / 직전 근거 태그"}
+{"id":"C-39","page":"D-002","intent":"why","accept":["history"],"target":"D-005","note":"","review":false,"conv":"C","question":"D-005는 6월 장려금이 0원이야, 기록이 없는 거야?","context":"대륙상사2 상세 / 직전 입금 예정일"}
+{"id":"C-40","page":"D-002","intent":"pending","accept":["glossary"],"target":"ALL","note":"","review":false,"conv":"C","question":"40건인데 지급 요청은 왜 38개야?","context":"대륙상사2 상세 / 직전 D-005 무기록"}
+{"id":"C-41","page":"D-002","intent":"glossary","accept":["related"],"target":null,"note":"","review":false,"conv":"C","question":"관련 거래처는 어떤 조건으로 묶는 거야?","context":"대륙상사2 상세 / 직전 건·개 차이"}
+{"id":"C-42","page":"D-002","intent":"pending","accept":[],"target":"ALL","note":"","review":false,"conv":"C","question":"이번 달 지급 대상과 총액 알려줘","context":"대륙상사2 상세 / Q1 재측정"}
+{"id":"C-43","page":"D-002","intent":"why","accept":["history"],"target":"D-024","note":"","review":false,"conv":"C","question":"d024 금액과 승인자","context":"대륙상사2 상세 / Q3 재측정"}
+{"id":"C-44","page":null,"intent":"filter","accept":[],"target":"ALL","note":"","review":false,"conv":"C","question":"150만 원 이하 거래처와 건수","context":"거래처 목록으로 이동 / Q8 재현"}

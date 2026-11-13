@@ -32,7 +32,7 @@ const DEMO_KEY = 'w07.demo';
 let SID = null, DEMO = null, workState = null, demoState = null, cpContext = null, routeNotice = '';
 const cpMemory = new Map(); // 작업공간(세션)별 직전 코파일럿 대상: 시연·업무가 섞이지 않게 세션 ID로 나눈다
 const askSeq = new Map();
-try { const saved = JSON.parse(sessionStorage.getItem(DEMO_KEY)); if (saved?.sid && ['A', 'B'].includes(saved.scenario)) DEMO = saved; } catch {}
+try { const saved = JSON.parse(sessionStorage.getItem(DEMO_KEY)); if (saved?.sid && ['A', 'B', 'C'].includes(saved.scenario)) DEMO = saved; } catch {}
 const isDemo = () => /^#\/demo(?:\/|$)/.test(location.hash);
 const currentSid = () => isDemo() ? DEMO?.sid : SID;
 const pagePath = () => location.hash.replace(/^#\/demo(?=\/|$)/, '#').replace(/^#\/?/, '');
@@ -671,6 +671,7 @@ function reviewSummary() {
   }).join('');
   return `<h2>확인 필요 항목 · 미해결</h2>${section(false) || '<p class="note ok"><b>미해결 확인 항목 0건</b></p>'}<h2>처리 이력(검토 완료)</h2>${section(true) || '<p class="muted">아직 검토 완료 항목이 없습니다.</p>'}`;
 }
+const DISCLAIMER = { B: 'G-011 참고 구조의 가상 그룹이며 실제 G-011 처리 결과가 아님', C: '원자료 G-011과 같은 금액·건수·구조를 가상 상호로 재현한 시연이며, 실제 G-011 처리 결과가 아님' };
 function demoHub() {
   const reqs = loadReqs(), history = reqs.flatMap((r) => r.history);
   const acted = (action) => history.some((h) => h.action === action);
@@ -678,8 +679,7 @@ function demoHub() {
   const group = reqs.filter((r) => r.members.length > 1);
   const groupActed = (action) => group.some((r) => r.history.some((h) => h.action === action));
   const steps = STATE.scenario.id === 'A' ? [
-    ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인', acted('team_approve'), 'payout'],
-    ['회계 인계', acted('handoff'), 'payout'], ['지급 처리 기록', acted('mock_paid'), 'payout'],
+    ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인 → 회계 자동 인계', acted('handoff'), 'payout'], ['지급 처리 기록', acted('mock_paid'), 'payout'],
   ] : [
     ['초기 요청(각각 팀 승인 대상)', reqs.some((r) => r.members.length === 1 && r.history[0]?.to === '작성됨'), 'payout'],
     ['관련자 증빙 접수 기록', STATE.changes.length > 0, ''],
@@ -691,15 +691,16 @@ function demoHub() {
     ['내부 검토', groupActed('internal_review'), 'payout'],
     ['사후 검토', (STATE.review_items || []).some((x) => x.kind === 'past' && x.done), ''],
     ['임원 상신·승인', groupActed('submit_exec') && groupActed('exec_approve'), 'payout'],
-    ['회계 인계', groupActed('handoff'), 'payout'], ['지급 처리 기록', groupActed('mock_paid'), 'payout'],
-  ];
+    ['임원 승인 → 회계 자동 인계', groupActed('handoff'), 'payout'], ['지급 처리 기록', groupActed('mock_paid'), 'payout'],
+  ].slice(STATE.scenario.id === 'C' ? 3 : 0); // C는 처음부터 관련자로 묶여 있어 초기 요청·증빙 접수·재검토 단계가 없다
   const acct = STATE.accounting || { blocked: [], ready: [], tasks: [] };
-  const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.request_id)} · ${esc(r.unit_id)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(p.agency_id)} · ${esc(p.rebate_id)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
-  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${STATE.scenario.id === 'A' ? '요청 작성 → 팀 승인 → 회계 인계 → 지급 처리 기록' : '관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → 회계 인계'}</p></div>
+  const unitNames = (u) => (STATE.groups.find((g) => g.group_id === u)?.members || [u]).map(nameOf).join('·');
+  const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(unitNames(r.unit_id))} ${codeNote(`${r.request_id} · ${r.unit_id}`)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(nameOf(p.agency_id))} ${codeNote(`${p.agency_id} · ${p.rebate_id}`)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
+  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: '요청 작성 → 팀 승인(회계팀 자동 인계) → 지급 처리 기록', B: '관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인(회계팀 자동 인계)', C: '그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인(회계팀 자동 인계) → 지급 처리 기록' }[STATE.scenario.id]}</p></div>
     <nav class="filters" aria-label="시연 화면">${[['payout','지급 요청'],['issues','확인 필요'],['cases','소명 요청'],['changes','변경 이력'],['agencies','거래처']].map(([p,l]) => `<a class="btn ghost" href="#/${p}">${l}</a>`).join('')}</nav>
     <h2>진행 단계</h2><ol class="demo-steps">${steps.map(([label, done, page]) => `<li><span class="pill ${done ? 'ok' : 'warn'}">${done ? '기록 있음' : '미완료'}</span> <a href="#/${page}">${label}</a></li>`).join('')}</ol>
     ${STATE.scenario.evidence_change && !STATE.changes.length ? '<button data-scenario-change="1">관련자 증빙 접수 기록</button>' : ''}
-    ${reviewSummary()}<h2>회계팀 영향</h2><p class="note">회계팀 업무는 승인된 요청에만 생깁니다.</p>
+    ${reviewSummary()}<h2>회계팀 영향</h2><p class="note">시연에서는 최종 승인(팀 전결 또는 임원 승인)과 같은 처리에서 회계팀 인계가 자동으로 생깁니다. 임원 승인 대기·소명 미비·반려 건은 인계되지 않습니다.</p>
     ${table('인계 차단 사유', acct.blocked)}${table('인계 가능', acct.ready)}${table('생성된 회계 업무', acct.tasks, true)}<p><button class="ghost" data-end-demo="1">시연 종료</button></p>`;
 }
 function rewriteLinks(root) {
@@ -707,7 +708,7 @@ function rewriteLinks(root) {
 }
 const MENU_OF = { payout: 'agencies', agency: 'agencies' }; // 거래처·지급 관리 메뉴에 속한 화면
 function route(samePage = false) {
-  if (isDemo() && !DEMO) { leaveDemo('진행 중인 시연이 없습니다. A/B 시작 버튼으로 새로 시작하세요.'); return; }
+  if (isDemo() && !DEMO) { leaveDemo('진행 중인 시연이 없습니다. 시연 시작 버튼으로 새로 시작하세요.'); return; }
   const demo = isDemo();
   const st = demo ? demoState : workState;
   document.body.classList.toggle('demo-mode', demo);
@@ -723,7 +724,7 @@ function route(samePage = false) {
   const [page = '', arg = ''] = pagePath().split('/');
   const view = { '': demo ? demoHub : home, agencies: () => agenciesView(LAST_Q), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || (demo ? demoHub : home);
   hideTip(); // 다시 그리면 아이콘이 바뀌므로 열린 용어 설명을 닫는다
-  $('#view').innerHTML = (demo && st.scenario.id === 'B' ? '<p class="note demo-disclaimer"><b>G-011 참고 구조의 가상 그룹이며 실제 G-011 처리 결과가 아님</b></p>' : '') + view();
+  $('#view').innerHTML = (demo && DISCLAIMER[st.scenario.id] ? `<p class="note demo-disclaimer"><b>${DISCLAIMER[st.scenario.id]}</b></p>` : '') + view();
   rewriteLinks($('#view'));
   showCurrent();
   document.querySelectorAll('.side a').forEach((a) => {
