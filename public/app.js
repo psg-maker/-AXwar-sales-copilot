@@ -77,10 +77,12 @@ async function api(method, path, body, { key, timeout = 20000, sid = currentSid(
   return j;
 }
 
+// 시연(public/demo.js) 중에는 사람 작업공간의 세션 ID를 덮어쓰지 않는다. 시연 세션 ID는 메모리에만 둔다.
+let DEMO_MODE = false;
 function applyState(st) {
   workState = st;
   SID = st.session_id;
-  try { localStorage.setItem(SID_KEY, SID); } catch {}
+  if (!DEMO_MODE) try { localStorage.setItem(SID_KEY, SID); } catch {}
 }
 function selectState(st) {
   STATE = st;
@@ -352,6 +354,11 @@ function home() {
 }
 
 function agenciesView(q = '') {
+  return `<h1>1. 지급 대상 검토</h1><p class="lead">거래처·장려금 현황을 확인하세요. 관련 거래처는 한 묶음으로 검토하고, 정황이 없는 팀 전결 건은 3. 승인·회계 전달로 바로 진행합니다.</p>${mgmtTabs('agencies')}<p class="muted">대리점 ${AG.length}곳 ${tag('src')} · 관련 거래처 묶음은 규칙으로 계산 ${tag('derived')}</p>
+    <div class="filters"><label for="q">거래처 검색</label><input id="q" value="${esc(q)}" placeholder="상호·대표자·코드로 검색"></div>
+    <div id="agency-results">${agencyResults(q)}</div>`;
+}
+function agencyResults(q) {
   const june = new Map(D.rebates.filter((r) => r.period_ym === THIS_MONTH).map((r) => [r.agency_id, r]));
   const matches = new Set(AG.filter((a) => !q || [a.agency_id, a.agency_name, a.representative_name].some((v) => v.includes(q))).map((a) => a.agency_id));
   const units = [...new Set(AG.map((a) => unitOf(a.agency_id)))].filter((u) => groupMembers(u).some((id) => matches.has(id)));
@@ -369,9 +376,7 @@ function agenciesView(q = '') {
         <td>${(() => { const q = r && reqForRebate(r.rebate_id); return q ? `<a href="#/payout/${esc(a.agency_id)}">${esc(q.status)}</a>` : '-'; })()}</td>
         <td class="ref" data-ref="code">${codeNote(a.agency_id)}</td></tr>`;
   };
-  return `<h1>1. 지급 대상 검토</h1><p class="lead">거래처·장려금 현황을 확인하세요. 관련 거래처는 한 묶음으로 검토하고, 정황이 없는 팀 전결 건은 3. 승인·회계 전달로 바로 진행합니다.</p>${mgmtTabs('agencies')}<p class="muted">대리점 ${AG.length}곳 ${tag('src')} · 관련 거래처 묶음은 규칙으로 계산 ${tag('derived')}</p>
-    <div class="filters"><label for="q">거래처 검색</label><input id="q" value="${esc(q)}" placeholder="상호·대표자·코드로 검색"></div>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="거래처·장려금 목록, 가로 스크롤"><table><thead>${head}</thead><tbody>
+  return `<div class="table-scroll" tabindex="0" role="region" aria-label="거래처·장려금 목록, 가로 스크롤"><table><thead>${head}</thead><tbody>
     ${units.map((u) => {
       const members = groupMembers(u);
       if (members.length === 1) return row(members[0]);
@@ -798,8 +803,20 @@ document.addEventListener('change', (e) => {
   }
 });
 function showCurrent() { const el = $('#chg-current'); if (el) el.textContent = agency($('#chg-agency').value)[$('#chg-field').value]; }
+document.addEventListener('compositionstart', (e) => {
+  if (e.target.id === 'q') e.target.dataset.composing = 'true';
+});
+document.addEventListener('compositionend', (e) => {
+  if (e.target.id !== 'q') return;
+  delete e.target.dataset.composing;
+  LAST_Q = e.target.value;
+  $('#agency-results').innerHTML = agencyResults(LAST_Q);
+});
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { const v = e.target.value; LAST_Q = v; $('#view').innerHTML = agenciesView(v); const q = $('#q'); q.focus(); q.setSelectionRange(v.length, v.length); }
+  if (e.target.id !== 'q') return;
+  LAST_Q = e.target.value;
+  // 조합 중인 입력 노드는 유지하고, 확정된 검색어로 결과만 갱신한다.
+  if (!e.isComposing && !e.target.dataset.composing) $('#agency-results').innerHTML = agencyResults(LAST_Q);
 });
 
 // ---------- 코파일럿: 서버가 확정한 사실 + 설명(LLM 또는 규칙). 판정·처리는 하지 않는다 ----------
@@ -835,8 +852,30 @@ function switchChat(st) {
   else { log.replaceChildren(); say('ai', esc(`업무 작업공간 대화입니다. ${GREETING}`)); }
   document.dispatchEvent(new CustomEvent('w07:session', { detail: { sid: cpContext } }));
 }
-// 가상 ERP 패널(public/erp.js)과의 연결 고리(계약 §2). 내부 변수는 이것으로만 내보낸다.
-window.W07 = { sid: () => currentSid() || null };
+// 가상 ERP 패널(public/erp.js)·시연 러너(public/demo.js)와의 연결 고리(계약 §2). 내부 변수는 이것으로만 내보낸다.
+window.W07 = {
+  sid: () => currentSid() || null,
+  api, applyState, route, refresh, // 시연은 사람이 쓰는 것과 같은 API·같은 화면을 그대로 쓴다
+  // 시연 시작: 전용 작업공간을 새로 만들어 화면만 그쪽으로 돌린다(localStorage의 사람 세션 ID는 그대로 둔다).
+  async demoStart() {
+    const prev = SID;
+    DEMO_MODE = true;
+    try {
+      const out = await api('POST', '/api/session', {}); // session_id를 보내지 않으면 서버가 항상 새로 만든다
+      applyState(out.state);
+      route();
+      return { sid: currentSid(), prev, state: out.state };
+    } catch (e) { DEMO_MODE = false; SID = prev; throw e; }
+  },
+  // 시연 종료: PASS든 중단이든 원래 작업공간 화면으로 돌아온다.
+  async demoEnd(prev) {
+    DEMO_MODE = false;
+    if (!prev) return;
+    SID = prev; // 복귀 조회가 실패해도 이후 작업이 시연 세션에 쓰이지 않게 먼저 돌려 둔다
+    try { applyState((await api('POST', '/api/session', { session_id: prev }, { sid: prev })).state); } catch {}
+    route();
+  },
+};
 function say(who, html) {
   const div = document.createElement('div');
   div.className = `msg ${who}`;
@@ -961,7 +1000,7 @@ window.addEventListener('resize', placeTip);
 const narrow = matchMedia('(max-width: 899px)');
 const desktop = matchMedia('(min-width: 1200px)');
 const cpHandle = $('#cp-resize');
-let cpPreference = null, cpWidth = 380, cpDrag = null;
+let cpPreference = null, cpWidth = 380, cpDrag = null, cpErp = false, cpBeforeErp = false;
 try {
   cpPreference = localStorage.getItem('w07.cp.open');
   const saved = Number(localStorage.getItem('w07.cp.width'));
@@ -969,10 +1008,10 @@ try {
 } catch {}
 function sizeCopilot(width = cpWidth, remember = false) {
   const max = Math.max(320, Math.floor(innerWidth / 2));
-  const actual = document.body.classList.contains('erp-split') ? 320 : Math.min(max, Math.max(320, width));
+  const actual = Math.min(max, Math.max(320, width));
   document.documentElement.style.setProperty('--cp-width', `${actual}px`);
   cpHandle.setAttribute('aria-valuemin', '320');
-  cpHandle.setAttribute('aria-valuemax', String(document.body.classList.contains('erp-split') ? 320 : max));
+  cpHandle.setAttribute('aria-valuemax', String(max));
   cpHandle.setAttribute('aria-valuenow', String(actual));
   if (remember) {
     cpWidth = actual;
@@ -990,22 +1029,31 @@ function setCopilot(open, focus = false, remember = false) {
   if (focus) (open ? $('#cp-input') : $('#cp-toggle')).focus();
   if (remember) {
     cpPreference = open ? 'on' : 'off';
+    if (cpErp) cpBeforeErp = open;
     try { localStorage.setItem('w07.cp.open', cpPreference); } catch {}
   }
 }
 $('#cp-toggle').addEventListener('click', () => setCopilot(!cpOpen(), true, true));
 $('#cp-close').addEventListener('click', () => setCopilot(false, true, true));
 narrow.addEventListener('change', () => setCopilot(cpOpen()));
-desktop.addEventListener('change', () => setCopilot(cpPreference === 'on' || (cpPreference !== 'off' && desktop.matches)));
+desktop.addEventListener('change', () => { if (!cpErp) setCopilot(cpPreference === 'on' || (cpPreference !== 'off' && desktop.matches)); });
 addEventListener('resize', () => sizeCopilot());
-new MutationObserver(() => sizeCopilot()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+new MutationObserver(() => {
+  const erp = document.body.classList.contains('erp-split');
+  if (erp !== cpErp) {
+    cpErp = erp;
+    if (erp) { cpBeforeErp = cpOpen(); setCopilot(false); }
+    else setCopilot(cpBeforeErp);
+  }
+  sizeCopilot();
+}).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 cpHandle.addEventListener('keydown', (e) => {
-  if (!desktop.matches || document.body.classList.contains('erp-split') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  if (!desktop.matches || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   e.preventDefault();
   sizeCopilot(Number(cpHandle.getAttribute('aria-valuenow')) + (e.key === 'ArrowLeft' ? 24 : -24), true);
 });
 cpHandle.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0 || !desktop.matches || document.body.classList.contains('erp-split')) return;
+  if (e.button !== 0 || !desktop.matches) return;
   e.preventDefault();
   cpDrag = { id: e.pointerId, x: e.clientX, width: $('#copilot').getBoundingClientRect().width };
   cpHandle.setPointerCapture(e.pointerId);

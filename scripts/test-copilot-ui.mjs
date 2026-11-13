@@ -45,9 +45,25 @@ assert.equal(p.element('#cp-resize').attrs['aria-valuenow'], '640');
 assert.equal(panel(1440, p.saved).element('#cp-resize').attrs['aria-valuenow'], '640');
 for (const [value, expected] of [['9999', '720'], ['10', '320'], ['bad', '380']]) assert.equal(panel(1440, { 'w07.cp.width': value }).element('#cp-resize').attrs['aria-valuenow'], expected);
 p.classes.add('erp-split'); p.globals.mutation();
-assert.equal(p.element('#cp-resize').attrs['aria-valuenow'], '320');
+assert.equal(p.classes.has('cp-closed'), true, 'opening ERP automatically collapses copilot');
+p.globals.mutation();
+assert.equal(p.classes.has('cp-closed'), true, 'unrelated class changes do not restore copilot');
 p.classes.delete('erp-split'); p.globals.mutation();
+assert.equal(p.classes.has('cp-closed'), false, 'closing ERP restores previous open state');
 assert.equal(p.element('#cp-resize').attrs['aria-valuenow'], '640');
+for (const width of [1440, 1280, 1000, 375]) {
+  const erp = panel(width);
+  const wasClosed = erp.classes.has('cp-closed');
+  erp.classes.add('erp-split'); erp.globals.mutation();
+  assert.equal(erp.classes.has('cp-closed'), true);
+  erp.classes.delete('erp-split'); erp.globals.mutation();
+  assert.equal(erp.classes.has('cp-closed'), wasClosed, `${width}: ERP restores previous state`);
+  erp.classes.add('erp-split'); erp.globals.mutation();
+  erp.event('#cp-toggle', 'click'); erp.globals.mutation();
+  assert.equal(erp.classes.has('cp-closed'), false, 'user can reopen copilot while ERP remains open');
+  erp.classes.delete('erp-split'); erp.globals.mutation();
+  assert.equal(erp.classes.has('cp-closed'), false, 'manual choice during ERP persists');
+}
 assert.equal(p.event('#copilot', 'keydown', { key: 'Tab' }).prevented, undefined, 'desktop has no focus trap');
 const mobile = panel(375);
 mobile.event('#cp-toggle', 'click'); mobile.doc.activeElement = mobile.element('#cp-input');

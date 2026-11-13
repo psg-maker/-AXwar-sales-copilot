@@ -35,26 +35,40 @@ const SYSTEM = [
   '규칙 5: 지난달·특정 월·월별 비교 질문은 주제 history 문장(산정·신청 실적)을 고른다. 각 문장의 대상·기간 칸이 질문과 맞는지 본다. 판정·기간 해석·지급 확정 안내는 서버가 덧붙인다.',
 ].join('\n');
 
+// 시연에서 같은 질문에 같은 답이 나오도록 temperature를 0으로 고정한다.
+// 추론 계열 모델은 이 값을 거부(400)하므로, 거부되면 한 번만 빼고 다시 보내고 이후 호출은 처음부터 뺀다(프로세스 메모리).
+export const llmRuntime = { temperature: 'unknown' }; // unknown | applied | unsupported
+
 export async function explainWithLlm(question, cat) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), LLM_LIMITS.timeoutMs);
   const started = Date.now();
+  const call = (withTemp) => fetch(`${base()}/chat/completions`, {
+    method: 'POST',
+    signal: ctrl.signal,
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.LLM_API_KEY}` },
+    body: JSON.stringify({
+      model: process.env.LLM_MODEL,
+      max_completion_tokens: LLM_LIMITS.maxTokens, // 최신 모델은 max_tokens 대신 이 이름만 받는다
+      ...(withTemp ? { temperature: 0 } : {}),
+      response_format: { type: 'json_object' }, // 문장 번호 선택(JSON)만 받는다
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: `질문: ${question.slice(0, 500)}\n\n${JSON.stringify({ 서버해석: { 대상: [...cat.named, ...(cat.persons || [])].join('·') || '지정 없음', 기간: cat.months.join(', ') || '지정 없음', 기간확정불가: cat.relative }, 문장: cat.sentences.map((x) => ({ 번호: x.id, 주제: x.topic, 종류: x.kind, 대상: x.fact?.meta?.scope === 'all' ? '전체' : x.fact?.meta?.subject?.join('·') || '', 기간: x.fact?.meta?.period || '', 문장: x.text })), 다음행동: cat.actions.map((x) => ({ 번호: x.id, 화면: x.label })) })}` },
+      ],
+    }),
+  });
   try {
-    const r = await fetch(`${base()}/chat/completions`, {
-      method: 'POST',
-      signal: ctrl.signal,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.LLM_API_KEY}` },
-      body: JSON.stringify({
-        model: process.env.LLM_MODEL,
-        max_completion_tokens: LLM_LIMITS.maxTokens, // 최신 모델은 max_tokens 대신 이 이름만 받는다
-        response_format: { type: 'json_object' }, // 문장 번호 선택(JSON)만 받는다
-        messages: [
-          { role: 'system', content: SYSTEM },
-          { role: 'user', content: `질문: ${question.slice(0, 500)}\n\n${JSON.stringify({ 서버해석: { 대상: [...cat.named, ...(cat.persons || [])].join('·') || '지정 없음', 기간: cat.months.join(', ') || '지정 없음', 기간확정불가: cat.relative }, 문장: cat.sentences.map((x) => ({ 번호: x.id, 주제: x.topic, 종류: x.kind, 대상: x.fact?.meta?.scope === 'all' ? '전체' : x.fact?.meta?.subject?.join('·') || '', 기간: x.fact?.meta?.period || '', 문장: x.text })), 다음행동: cat.actions.map((x) => ({ 번호: x.id, 화면: x.label })) })}` },
-        ],
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
+    const withTemp = llmRuntime.temperature !== 'unsupported';
+    let r = await call(withTemp);
+    let j = await r.json().catch(() => ({}));
+    // 모델이 temperature를 받지 않으면(400, param/message에 temperature) 그 사실을 기억하고 한 번만 빼고 재시도한다.
+    if (!r.ok && withTemp && r.status === 400 && /temperature/i.test(`${j.error?.param || ''} ${j.error?.message || ''}`)) {
+      llmRuntime.temperature = 'unsupported';
+      console.log('llm: 이 모델은 temperature를 지원하지 않습니다 → 이후 호출에서 제외합니다.');
+      r = await call(false);
+      j = await r.json().catch(() => ({}));
+    } else if (r.ok && withTemp) llmRuntime.temperature = 'applied';
     const usage = j.usage ? { input_tokens: j.usage.prompt_tokens ?? null, output_tokens: j.usage.completion_tokens ?? null, reasoning_tokens: j.usage.completion_tokens_details?.reasoning_tokens ?? null } : null;
     if (!r.ok) throw Object.assign(new Error(`LLM HTTP ${r.status}${j.error?.code ? ` ${j.error.code}` : ''}`), { usage });
     const text = j.choices?.[0]?.message?.content?.trim();
