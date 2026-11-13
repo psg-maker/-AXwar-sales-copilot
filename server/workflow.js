@@ -7,7 +7,7 @@ import {
 import { allowedActions, blockedReasons } from '../public/actions.js';
 import { loadSource } from './db.js';
 import * as Demo from './demo.js';
-import { scenarioSource, titleOf, evidenceChangeOf } from './scenarios.js';
+import { scenarioSource, titleOf, focusOf, evidenceChangeOf } from './scenarios.js';
 import { HttpError } from './http.js';
 
 export const AS_OF = '2026-07-01';
@@ -22,7 +22,8 @@ const pad = (n) => String(n).padStart(3, '0');
 // 세션의 저장 상태 + 원본으로 현재 판정을 계산한다.
 export async function compute(c, sid) {
   const scenario = (await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario || null;
-  const src = scenario ? scenarioSource(scenario) : await source(); // A/B 시연 세션은 원자료 대신 가상 데이터(원자료 표는 읽지도 쓰지도 않음)
+  const raw = await source();
+  const src = scenario ? scenarioSource(scenario, raw) : raw;
   const changes = (await c.query('SELECT doc FROM master_changes WHERE session_id = $1 ORDER BY change_id', [sid])).rows.map((x) => x.doc);
   const reqRows = (await c.query('SELECT doc, version FROM payout_requests WHERE session_id = $1 ORDER BY request_id', [sid])).rows;
   const requests = reqRows.map((x) => ({ ...x.doc, version: x.version }));
@@ -62,7 +63,7 @@ export function publicState(s, sid) {
     letters: s.letters,
     requests: s.requests.map((r) => ({ ...r, allowed_actions: allowedActions(r), blocked_reasons: blockedReasons(r) })),
     demo: { ...s.demo, dept: Demo.DEPT },
-    scenario: s.scenario ? { id: s.scenario, title: titleOf(s.scenario), evidence_change: evidenceChangeOf(s.scenario) } : null,
+    scenario: s.scenario ? { id: s.scenario, title: titleOf(s.scenario), focus_ids: focusOf(s.scenario), evidence_change: evidenceChangeOf(s.scenario) } : null,
     review_items: s.scenario ? reviewItems(s) : [],
     accounting: accountingView(s.requests),
   };
@@ -92,6 +93,10 @@ function reviewItems(s) {
       const done = Boolean(pr && months.every((m) => pr.months.includes(m)));
       out.push({ unit_id: u, kind: 'past', label: `과거 승인권한 불일치(${months.join(', ')})`, request_id: r?.request_id || null, state: done ? '검토 완료 · 사후 검토 기록' : '미해결 · 사후 검토 근거 없음', done, months });
     }
+  }
+  for (const r of s.requests.filter((x) => x.status === '반려')) {
+    out.push({ unit_id: r.unit_id, kind: 'rejection', label: '승인 반려', request_id: r.request_id,
+      state: `미해결 · ${r.history.findLast((h) => ['exec_reject', 'team_reject', 'acct_reject'].includes(h.action))?.note || '반려 사유 확인 필요'}`, done: false });
   }
   return out;
 }

@@ -22,16 +22,16 @@ Claude(총괄·병합)와 Codex(UI)가 병렬로 작업할 때 지키는 약속�
   "items": [
     {
       "request_id": "PR-001",
-      "unit_id": "G-011",
-      "unit_name": "한결상사·두리상사·미르상사",
-      "members": [{ "agency_id": "D-011", "name": "한결상사(가상)" }],
-      "total_krw": 3888097,
+      "unit_id": "G-034",
+      "unit_name": "한라인상사34·금강상사41",
+      "members": [{ "agency_id": "D-034", "name": "한라인상사34" }, { "agency_id": "D-041", "name": "금강상사41" }],
+      "total_krw": 2255709,
       "required": "영업임원",
       "status": "회계 인계",
       "handed_off_at": "2026-11-13T01:23:40.123Z",
       "approved_action": "exec_approve",
       "payees": [
-        { "agency_id": "D-011", "name": "한결상사(가상)", "rebate_id": "DC-0006", "amount_krw": 1373515, "account": "시연 011-00-000011" }
+        { "agency_id": "D-034", "name": "한라인상사34", "rebate_id": "RB-00168", "amount_krw": 1353657, "account": "신한 971-13-131178" }
       ]
     }
   ]
@@ -39,7 +39,7 @@ Claude(총괄·병합)와 Codex(UI)가 병렬로 작업할 때 지키는 약속�
 ```
 
 - `items`: 회계 인계 이후 상태인 요청만 담는다. `status`는 `회계 인계` · `지급 처리 기록(모의)` · `지급 실패(모의)` 중 하나다. 최근 인계가 먼저 온다(`handed_off_at` 내림차순).
-- `unit_name`: 구성 거래처 상호를 `·`로 이은 것(괄호 꼬리표 `(가상)` 제외). 화면에는 이 값을 먼저 보여 준다.
+- `unit_name`: 구성 거래처의 원본 상호를 `·`로 이은 것. 화면에는 이 값을 먼저 보여 준다.
 - `handed_off_at`: 이력의 마지막 `handoff` 시각.
 - `approved_action`: 인계 직전 승인 처리. 자동 인계면 `team_approve` 또는 `exec_approve`, 수동 인계면 `null`.
 - 금액은 정수(원)다. 화면에서 계산하지 않는다.
@@ -119,7 +119,7 @@ document.addEventListener('w07:session', (e) => { /* e.detail = { sid, demo: boo
 
 ## 6. 완료 기준 (Phase 3에서 확인)
 
-1. C 시연에서 ERP 수신함 0건 → 임원 승인 → **3초 안에** 1건, 신규 배지 1
+1. B에서 이어받은 C 시연에서 ERP 수신함 0건 → 임원 승인 → **3초 안에** 1건, 신규 배지 1
 2. 기본 상태에서 화면과 코파일럿 답에 거래처 식별 코드가 보이지 않고, 토글을 켜면 보임
 3. 업무↔시연 전환 시 코파일럿 대화가 섞이지 않음
 4. 시연 흐름 문구가 '임원 승인 → 회계팀 자동 인계 → 지급 처리 기록(모의)' 세 단계로 나뉨

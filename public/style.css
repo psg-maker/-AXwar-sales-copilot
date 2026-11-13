@@ -223,6 +223,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .demo-menu { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
 .demo-menu button { text-align: left; background: var(--mock-bg); border-color: #bda9ef; color: var(--mock); }
 .demo-banner { position: sticky; top: 0; z-index: 5; display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 20px; border-bottom: 2px solid var(--mock); background: var(--mock-bg); color: var(--mock); }
+.demo-issues { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.demo-issues span { font-weight: 700; color: var(--warn); }
 .demo-mode .mainwrap { border: 2px solid #bda9ef; background: #faf8ff; }
 .demo-mode .conn.ok { background: var(--mock-bg); color: var(--mock); border-color: #bda9ef; }
 .demo-disclaimer { border-left: 4px solid var(--mock); background: var(--mock-bg); }
@@ -236,6 +238,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 #user-guide h2 { margin: 20px 0 6px; font-size: 17px; }
 #user-guide p { margin: 0; }
 @media (max-width: 899px) { .demo-menu { flex-basis: 100%; margin-top: 8px; } }
+@media (max-width: 899px) { .demo-controls { width: 100%; } }
 
 /* 2차 UX: 탭·폼·업무 카드·사이드바 */
 .subtabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 16px; border-bottom: 1px solid var(--line); }

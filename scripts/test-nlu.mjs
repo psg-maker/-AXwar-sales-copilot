@@ -121,11 +121,12 @@ T('승인 기준과 비교는 월 비교가 아님(이번 달 추가 안 함)', 
 T('이어받은 대상 + 문장 끝 지급해는 처리 요청', () => { const r = ask('그 3곳은 몇 건인지 알려주고 전부 지급해', { prev: G011 }); assert.equal(r.intent, 'write'); });
 T('답을 보류한 조회는 기억을 바꾸지 않음', () => { const r = ask('작년 500만원 넘는 거래처', { prev: ['D-024'] }); assert.deepEqual(r.resolved, ['D-024']); has(r, /확정할 수 없어/); });
 
-{ // 시연 소개·되묻기에 원자료 그룹 번호가 섞이지 않음
+{ // 시연의 질문 이해도 원자료 거래처를 기준으로 한다
   const { scenarioSource } = await import('../server/scenarios.js');
-  const src = scenarioSource('B');
+  const src = scenarioSource('B', d);
   const SB = { agencies: src.agencies, rebates: src.rebates, source: { rebates: src.rebates, deposits: src.deposits }, groups: R.relatedGroups(src.agencies).groups, checks: R.monthlyChecks(src.agencies, src.rebates), flags: R.depositFlags(src.agencies, src.deposits), this_month: '2026-06', as_of: '2026-07-01' };
-  for (const q of ['안녕', '너는 뭐하는 챗봇이야?', '왜 임원 승인이야?']) { const u = understand(q, SB); assert.ok(u.reply, q); assert.doesNotMatch(u.reply.text, /G-011|D-011|D-024/, `시연 답에 원자료 코드: ${u.reply.text}`); }
+  assert.deepEqual(src.agencies, d.agencies);
+  for (const q of ['안녕', '너는 뭐하는 챗봇이야?', '왜 임원 승인이야?']) { const u = understand(q, SB); assert.ok(u.reply, q); assert.doesNotMatch(u.reply.text, /D-901|D-961|가상상회/, `시연 답에 가상 거래처: ${u.reply.text}`); }
   n++;
 }
 

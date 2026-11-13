@@ -1,99 +1,23 @@
-// A/B 시연 시나리오 가상 데이터. 원자료(src_*)를 대신해 시연 세션의 compute()에만 넘긴다. 판정은 rules.js 그대로.
-// 실제 거래처·계좌·G-011 처리 결과가 아니다. B는 G-011과 같은 구조(대표자 동일 + 다른 항목 공유 시 관련자)를 본뜬 별도 가상 그룹이다.
-const ag = (id, name, rep, address, account) => ({ agency_id: id, agency_name: name, representative_name: rep, business_reg_no: `999-99-${id.slice(2)}00`, address, bank_account_no: account, rebate_eligible: 'True', registered_date: '2025-01-02' });
-const rb = (id, agency, ym, amount, status, approver = 'NONE', paid = 'NONE', sales = amount * 8) => ({ rebate_id: id, agency_id: agency, period_ym: ym, sales_performance_krw: String(sales), rebate_amount_krw: String(amount), approval_status: status, approver, payment_date: paid });
-const ACC11 = '시연 011-00-000011'; // C 시연: D-011·D-037 공유 정산계좌(가상)
-const dp = (id, agency, date, amount, account) => ({ deposit_id: id, agency_id: agency, deposit_date: date, amount_krw: String(amount), bank_account_no: account });
+// 시연은 원자료를 공유한다. A만 G-011을 계산 입력에서 제외하며, B/C의 변경은 세션 이력으로 적용한다.
+const FOCUS = { A: ['D-001', 'D-002', 'D-003'], B: ['D-034', 'D-041'], C: ['D-034', 'D-041'] };
+const TITLES = { A: '팀 전결 정상 흐름 시연', B: '주소 변경으로 승인권한 재검토', C: '증빙 부족·임원 반려와 재상신' };
+const EXCLUDED_A = new Set(['D-011', 'D-024', 'D-037']);
 
-const SCENARIOS = {
-  // A: 관련자·정황 없음, 모두 200만 원 이하 → 확인 필요 0건, 팀 승인 → 회계 인계
-  A: {
-    title: '팀 전결 정상 흐름 시연',
-    agencies: [
-      ag('D-901', '해솔상회(가상)', '서하늘', '시연시 해솔로 1', '시연 901-00-000001'),
-      ag('D-902', '라온상사(가상)', '문가온', '시연시 라온길 2', '시연 902-00-000002'),
-      ag('D-903', '미리내유통(가상)', '진미리', '시연시 은하로 3', '시연 903-00-000003'),
-    ],
-    rebates: [
-      rb('DA-0001', 'D-901', '2026-05', 900000, '승인', '영업지원팀', '2026-06-04'),
-      rb('DA-0002', 'D-902', '2026-05', 700000, '승인', '영업지원팀', '2026-06-04'),
-      rb('DA-0003', 'D-903', '2026-05', 1100000, '승인', '영업지원팀', '2026-06-04'),
-      rb('DA-0004', 'D-901', '2026-06', 950000, '미지급'),
-      rb('DA-0005', 'D-902', '2026-06', 800000, '미지급'),
-      rb('DA-0006', 'D-903', '2026-06', 1200000, '미지급'),
-    ],
-    deposits: [
-      dp('DD-0001', 'D-901', '2026-06-03', 7600000, '시연 901-00-000001'),
-      dp('DD-0002', 'D-902', '2026-06-05', 6400000, '시연 902-00-000002'),
-      dp('DD-0003', 'D-903', '2026-06-07', 9600000, '시연 903-00-000003'),
-    ],
-  },
-  // B: 처음엔 대표자만 같아 관련자 아님(각각 팀 승인). 주소 공유 증빙을 기록하면 G-961로 묶여 임원 승인·과거 불일치가 드러난다.
-  B: {
-    title: '증빙 기록 후 관련자 합산 시연',
-    agencies: [
-      ag('D-961', '가람상회(가상)', '한가람', '시연시 중앙로 61', '시연 961-00-000001'),
-      ag('D-962', '가람유통(가상)', '한가람', '시연시 남로 62', '시연 962-00-000002'),
-    ],
-    rebates: [
-      rb('DB-0001', 'D-961', '2026-05', 1300000, '승인', '영업지원팀', '2026-06-04'),
-      rb('DB-0002', 'D-962', '2026-05', 1100000, '승인', '영업지원팀', '2026-06-04'),
-      rb('DB-0003', 'D-961', '2026-06', 1500000, '미지급'),
-      rb('DB-0004', 'D-962', '2026-06', 1200000, '미지급'),
-    ],
-    deposits: [
-      dp('DD-0101', 'D-961', '2026-06-03', 12000000, '시연 961-00-000001'),
-      dp('DD-0102', 'D-962', '2026-06-05', 9600000, '시연 962-00-000002'),
-    ],
-    // 시연 단계에서 기록할 '관련자 증빙 접수'(기존 /api/changes로 저장): D-962 주소를 D-961과 같게
-    evidence_change: { agency_id: 'D-962', field: 'address', new_value: '시연시 중앙로 61', effective_date: '2026-05-01', changed_by: '영업지원팀(시연)', reason: '관련자 증빙 접수(모의): 가람유통 사업장 임대차계약서상 주소가 가람상회와 같음' },
-  },
-  // C: 원자료 G-011과 같은 수치(거래처 번호·건수·귀속월·금액·승인 기록·입금)를 가상 상호·대표자·주소·계좌로 재현(사용자 결정 2026-11-13).
-  // 원자료를 읽지 않는 고정 사본이다. 수치가 원자료와 같은지는 test-scenario가 server/data/w07.json과 대조한다.
-  // 관련자 구조도 같다: D-011–D-024 대표자·주소, D-011–D-037 대표자·정산계좌, D-024 입금 2건은 D-011 계좌에서.
-  C: {
-    title: '관련 거래처 합산·임원 결재 시연',
-    agencies: [
-      ag('D-011', '한결상사(가상)', '윤가온', '시연시 별빛로 11', ACC11),
-      ag('D-024', '두리상사(가상)', '윤가온', '시연시 별빛로 11', '시연 024-00-000024'),
-      ag('D-037', '미르상사(가상)', '윤가온', '시연시 은하로 37', ACC11),
-    ],
-    rebates: [
-      rb('DC-0001', 'D-011', '2026-01', 1867253, '승인', '영업지원팀', '2026-02-04', 10936560),
-      rb('DC-0002', 'D-011', '2026-02', 1314788, '승인', '영업지원팀', '2026-03-09', 8378112),
-      rb('DC-0003', 'D-011', '2026-03', 1314534, '승인', '영업지원팀', '2026-04-06', 8107156),
-      rb('DC-0004', 'D-011', '2026-04', 1533639, '승인', '영업지원팀', '2026-05-05', 9299631),
-      rb('DC-0005', 'D-011', '2026-05', 1854851, '승인', '영업지원팀', '2026-06-04', 10991393),
-      rb('DC-0006', 'D-011', '2026-06', 1373515, '미지급', 'NONE', 'NONE', 8205092),
-      rb('DC-0007', 'D-024', '2026-01', 1353495, '승인', '영업지원팀', '2026-02-04', 8575369),
-      rb('DC-0008', 'D-024', '2026-02', 1478906, '승인', '영업지원팀', '2026-03-09', 9371558),
-      rb('DC-0009', 'D-024', '2026-03', 1416770, '승인', '영업지원팀', '2026-04-06', 8259385),
-      rb('DC-0010', 'D-024', '2026-04', 1295096, '승인', '영업지원팀', '2026-05-05', 7855764),
-      rb('DC-0011', 'D-024', '2026-05', 1115880, '승인', '영업지원팀', '2026-06-04', 7118485),
-      rb('DC-0012', 'D-024', '2026-06', 1189046, '미지급', 'NONE', 'NONE', 6890290),
-      rb('DC-0013', 'D-037', '2026-01', 1649438, '승인', '영업지원팀', '2026-02-04', 9455426),
-      rb('DC-0014', 'D-037', '2026-02', 1746647, '승인', '영업지원팀', '2026-03-09', 10088747),
-      rb('DC-0015', 'D-037', '2026-03', 1323810, '승인', '영업지원팀', '2026-04-06', 7776010),
-      rb('DC-0016', 'D-037', '2026-04', 1438377, '승인', '영업지원팀', '2026-05-05', 9232184),
-      rb('DC-0017', 'D-037', '2026-05', 1534865, '승인', '영업지원팀', '2026-06-04', 8907293),
-      rb('DC-0018', 'D-037', '2026-06', 1325536, '미지급', 'NONE', 'NONE', 8228970),
-    ],
-    deposits: [
-      dp('DD-0201', 'D-011', '2026-05-12', 10306386, ACC11),
-      dp('DD-0202', 'D-024', '2026-03-13', 11356215, ACC11),
-      dp('DD-0203', 'D-024', '2026-04-13', 6231858, ACC11),
-      dp('DD-0204', 'D-037', '2026-04-08', 11915400, ACC11),
-    ],
-  },
-};
+export const SCENARIO_IDS = Object.keys(TITLES);
+export const titleOf = (id) => TITLES[id] || null;
+export const focusOf = (id) => FOCUS[id] || [];
+export const evidenceChangeOf = (id) => id === 'B' ? {
+  agency_id: 'D-041', field: 'address', new_value: '대전시 중앙로 260', effective_date: '2026-01-01',
+  changed_by: '영업지원팀(시연)', reason: '시연용 가정: 금강상사41의 주소가 한라인상사34와 같았다고 가정',
+} : null;
 
-export const SCENARIO_IDS = Object.keys(SCENARIOS);
-export const titleOf = (id) => SCENARIOS[id]?.title || null;
-export const evidenceChangeOf = (id) => SCENARIOS[id]?.evidence_change || null;
-
-// loadSource()와 같은 모양. 매번 새 사본을 돌려 호출 측이 바꿔도 상수가 오염되지 않게 한다.
-export function scenarioSource(id) {
-  const s = SCENARIOS[id];
-  if (!s) throw new Error(`알 수 없는 시나리오: ${id}`);
-  return structuredClone({ agencies: s.agencies, rebates: s.rebates, deposits: s.deposits, dataset: `demo-${id}`, source_dir: `시연 가상 데이터 ${id}(원자료 아님)`, as_of: '2026-07-01' });
+export function scenarioSource(id, source) {
+  if (!TITLES[id]) throw new Error(`알 수 없는 시나리오: ${id}`);
+  if (id !== 'A') return source;
+  return {
+    ...source,
+    agencies: source.agencies.filter((r) => !EXCLUDED_A.has(r.agency_id)),
+    rebates: source.rebates.filter((r) => !EXCLUDED_A.has(r.agency_id)),
+    deposits: source.deposits.filter((r) => !EXCLUDED_A.has(r.agency_id)),
+  };
 }

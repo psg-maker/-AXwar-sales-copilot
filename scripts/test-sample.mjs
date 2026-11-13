@@ -2,8 +2,15 @@
 // 원자료와 무관하게 판정·상태 전이·API 노출 범위가 유지되는지 작은 데이터로 확인한다.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import pg from 'pg';
 
-const DB = process.env.DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07';
+const DB = process.env.TEST_DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07_sampletest';
+const u = new URL(DB);
+if (u.hostname !== '127.0.0.1' || u.port !== '55432' || !/test/i.test(u.pathname)) { console.error('로컬 격리 시험 DB만 허용합니다.'); process.exit(1); }
+const admin = new pg.Client({ connectionString: Object.assign(new URL(DB), { pathname: '/postgres' }).href });
+await admin.connect();
+if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [u.pathname.slice(1)])).rowCount) await admin.query(`CREATE DATABASE "${u.pathname.slice(1)}"`);
+await admin.end();
 const PORT = 8250 + Math.floor(Math.random() * 50);
 const BASE = `http://127.0.0.1:${PORT}`;
 const srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: 'sample', LLM_API_KEY: '' }, stdio: 'ignore' });

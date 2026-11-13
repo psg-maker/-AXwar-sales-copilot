@@ -118,7 +118,7 @@ function selectState(st) {
 function setConn(kind) {
   const el = $('#conn');
   if (!el) return;
-  const t = { ok: ['ok', `서버 연결됨 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 동기화 · ${isDemo() ? `시연 ${DEMO?.scenario} · 가상 데이터` : '업무 작업공간'}${STATE?.dataset === 'sample' ? ' · 합성 시험 데이터' : ''}`], wait: ['wait', '서버 연결 중…'], down: ['down', '서버 연결 안 됨 · 저장되지 않습니다'] }[kind];
+  const t = { ok: ['ok', `서버 연결됨 · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })} 동기화 · ${isDemo() ? `시연 ${DEMO?.scenario} · 원자료 기준` : '업무 작업공간'}${STATE?.dataset === 'sample' ? ' · 합성 시험 데이터' : ''}`], wait: ['wait', '서버 연결 중…'], down: ['down', '서버 연결 안 됨 · 저장되지 않습니다'] }[kind];
   el.className = `conn ${t[0]}`;
   el.textContent = t[1];
 }
@@ -221,7 +221,7 @@ const ACTION_LABEL = {
 };
 // 시연 세션은 화면 위 안내 문구 한 번으로 대신하고 버튼마다 '(모의)'를 붙이지 않는다
 const actionLabel = (action) => (STATE?.scenario ? ACTION_LABEL[action].replace(/\(모의( 회신)?\)/, '') : ACTION_LABEL[action]);
-const DEMO_NOTICE = '이 세션은 가상 데이터로 업무 흐름을 시뮬레이션하는 공간입니다. 여기서의 승인·회신·지급은 실제로 처리되지 않으며, 원자료와 다른 사람의 작업공간에는 영향을 주지 않습니다.';
+const DEMO_NOTICE = '원자료와 같은 거래처·금액으로 하는 시연이며 요청·승인·인계·변경 기록은 이 시연 세션에만 남습니다. 승인·회신·지급 처리 기록은 모의입니다. 업무 작업공간과 원자료는 바뀌지 않습니다.';
 const STATUS_PILL = { '지급 처리 기록(모의)': 'ok', '지급 실패(모의)': 'bad', '재검토 필요': 'bad', 취소: '', '소명 대기': 'bad', '회신 확인': 'warn', '내부 검토 완료': 'warn', 작성됨: 'warn', '임원 승인 대기': 'warn', 승인: 'ok', 반려: 'bad', '회계 인계': 'ok' };
 
 // ---------- 공통 계산 ----------
@@ -697,36 +697,47 @@ function reviewSummary() {
   return `<h2>확인 필요 항목 · 미해결</h2>${section(false) || '<p class="note ok"><b>미해결 확인 항목 0건</b></p>'}<h2>처리 이력(검토 완료)</h2>${section(true) || '<p class="muted">아직 검토 완료 항목이 없습니다.</p>'}`;
 }
 // 코드는 기본 숨김이라 문장이 코드 없이도 읽히게 쓴다(코드는 괄호 보조)
-const DISCLAIMER = { B: `원자료 관련자 그룹${codeNote('(G-011)')}을 참고한 구조의 가상 그룹이며 실제 처리 결과가 아님`, C: `원자료 관련자 그룹${codeNote('(G-011)')}과 같은 금액·건수·구조를 가상 상호로 재현한 시연이며, 실제 처리 결과가 아님` };
+const DISCLAIMER = {
+  A: `정상 흐름을 보기 위해 박상현 대표의 관련 거래처 3곳${codeNote('(G-011)')}만 시연 계산에서 제외한 가정입니다. 원자료와 업무 작업공간에는 남아 있습니다.`,
+  B: `금강상사41의 주소 변경과 적용일 2026-01-01은 시연용 가정입니다. 과거 승인권한 불일치는 이 가정에 따른 재판정이며 실제 위반 확정이 아닙니다.`,
+  C: `B의 주소 변경 가정과 요청 이력을 같은 시연 세션에서 이어받습니다. 증빙 부족과 임원 반려는 서로 다른 처리입니다.`,
+};
 function demoHub() {
   const reqs = loadReqs(), history = reqs.flatMap((r) => r.history);
   const acted = (action) => history.some((h) => h.action === action);
   const reached = (status) => reqs.some((r) => r.status === status) || history.some((h) => h.to === status);
-  const group = reqs.filter((r) => r.members.length > 1);
+  const group = reqs.filter((r) => r.unit_id === 'G-034');
   const groupActed = (action) => group.some((r) => r.history.some((h) => h.action === action));
-  const steps = STATE.scenario.id === 'A' ? [
+  const id = STATE.scenario.id;
+  const steps = id === 'A' ? [
     ['요청 작성', reqs.length > 0, 'payout'], ['팀 승인', acted('team_approve'), 'payout'],
     ['회계팀 자동 인계', acted('handoff'), 'payout'], ['지급 처리 기록(모의)', acted('mock_paid'), 'payout'],
+  ] : id === 'B' ? [
+    ['두 거래처의 팀 전결 요청 작성', reqs.filter((r) => ['D-034', 'D-041'].includes(r.unit_id)).length === 2, 'payout'],
+    ['주소 변경 기록(모의)', STATE.changes.length > 0, 'changes'],
+    ['기존 요청 재검토·취소', reached('재검토 필요') && reached('취소'), 'payout'],
+    ['관련자 그룹 요청 작성', group.some((r) => r.status === '소명 대기'), 'payout'],
   ] : [
-    ['초기 요청(각각 팀 승인 대상)', reqs.some((r) => r.members.length === 1 && r.history[0]?.to === '작성됨'), 'payout'],
-    ['관련자 증빙 접수 기록', STATE.changes.length > 0, ''],
-    ['재검토·취소', reached('재검토 필요') && reached('취소'), 'payout'],
-    ['그룹 요청(소명 대기)', group.some((r) => r.history.some((h) => h.to === '소명 대기')), 'payout'],
-    // 보류 = 소명 대기 중 증빙 '불충분' 기록, 재요청 = 보완 요청서 저장(rules.js에 별도 보류 상태 없음)
-    ['증빙 부족(보류)·재요청', group.some((r) => r.history.some((h) => h.action === 'evidence' && /→ 불충분$/.test(h.note))) && STATE.letters.length > 0, 'payout'],
-    ['회신(증빙 모두 받음 → 회신 확인)', groupActed('receive_reply'), 'payout'],
-    ['내부 검토', groupActed('internal_review'), 'payout'],
-    ['사후 검토', (STATE.review_items || []).some((x) => x.kind === 'past' && x.done), ''],
-    ['임원 상신', groupActed('submit_exec'), 'payout'], ['임원 승인', groupActed('exec_approve'), 'payout'],
-    ['회계팀 자동 인계', groupActed('handoff'), 'payout'], ['지급 처리 기록(모의)', groupActed('mock_paid'), 'payout'],
-  ].slice(STATE.scenario.id === 'C' ? 3 : 0); // C는 처음부터 관련자로 묶여 있어 초기 요청·증빙 접수·재검토 단계가 없다
+    ['증빙 부족으로 회신 차단', group.some((r) => r.status === '소명 대기' && r.evidence?.some((e) => e.status !== '받음')), 'payout'],
+    ['증빙 접수·회신 확인', groupActed('receive_reply'), 'payout'],
+    ['임원 상신', groupActed('submit_exec'), 'payout'],
+    ['임원 반려 사유 기록', groupActed('exec_reject'), 'payout'],
+    ['보완 요청·재상신', groupActed('request_more') && group.some((r) => r.history.filter((h) => h.action === 'submit_exec').length > 1), 'payout'],
+    ['임원 승인·회계 인계', groupActed('exec_approve') && groupActed('handoff'), 'payout'],
+  ];
+  const focus = STATE.scenario.focus_ids.map((agencyId) => {
+    const r = D.rebates.find((x) => x.agency_id === agencyId && x.period_ym === THIS_MONTH);
+    return `<li>${agn(agencyId)} · 6월 ${r ? krw(won(r.rebate_amount_krw)) : '자료 없음'} <a href="#/payout/${esc(agencyId)}">지급 요청에서 보기</a></li>`;
+  }).join('');
+  const currentGroup = CHECKS.find((x) => x.unit_id === 'G-034' && x.period_ym === THIS_MONTH);
   const acct = STATE.accounting || { blocked: [], ready: [], tasks: [] };
   const table = (title, rows, tasks = false) => `<h3>${title}</h3><div class="table-scroll" tabindex="0" role="region" aria-label="${title}, 가로 스크롤"><table><thead><tr><th>요청 · 단위</th><th>상태·사유</th><th>금액</th>${tasks ? '<th>수취계좌 지정 내역</th>' : ''}</tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(unitNames(r.unit_id))} ${codeNote(`${r.request_id} · ${r.unit_id}`)}</td><td>${esc(r.reason || r.status || '인계 가능')}</td><td>${krw(r.total_krw)}</td>${tasks ? `<td>${r.payees.map((p) => `${esc(nameOf(p.agency_id))} ${codeNote(`${p.agency_id} · ${p.rebate_id}`)} · ${krw(p.amount_krw)} · ${esc(p.account)}`).join('<br>') || '없음'}</td>` : ''}</tr>`).join('') || `<tr><td colspan="${tasks ? 4 : 3}">없음</td></tr>`}</tbody></table></div>`;
   const tail = '회계팀 자동 인계 → 지급 처리 기록(모의)';
-  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>흐름</b> ${{ A: `요청 작성 → 팀 승인 → ${tail}`, B: `관련자 증빙 접수 → 재검토 → 소명·내부·사후 검토 → 임원 승인 → ${tail}`, C: `그룹 요청(소명 대기) → 증빙 접수·회신 → 내부·사후 검토 → 임원 승인 → ${tail}` }[STATE.scenario.id]}</p></div>
+  return `<h1>${esc(STATE.scenario.title)}</h1><div class="demo-area"><p>${DEMO_NOTICE} 종료하면 다시 열 수 없습니다.</p><p><b>먼저 볼 거래처</b> <span class="tag src">원본</span></p><ul>${focus}</ul>${currentGroup && id !== 'A' ? `<p>주소 변경 후 관련자 합계 <b>${krw(currentGroup.total_krw)}</b> · 필요 승인 ${esc(currentGroup.required)} <span class="tag derived">도출</span></p>` : ''}<p><b>진행</b> ${{ A: `각 거래처 요청 작성 → 팀 승인 → ${tail}`, B: '각각 요청 작성 → 주소 변경 기록 → 기존 요청 취소 → 그룹 요청 작성 → C 이어가기', C: '증빙 부족 확인 → 증빙 접수 → 임원 상신·반려 → 보완·재상신' }[id]}</p></div>
     <nav class="filters" aria-label="시연 화면">${[['payout','지급 요청'],['issues','확인 필요'],['cases','소명 요청'],['changes','변경 이력'],['agencies','거래처']].map(([p,l]) => `<a class="btn ghost" href="#/${p}">${l}</a>`).join('')}</nav>
     <h2>진행 단계</h2><ol class="demo-steps">${steps.map(([label, done, page]) => `<li><span class="pill ${done ? 'ok' : 'warn'}">${done ? '기록 있음' : '미완료'}</span> <a href="#/${page}">${label}</a></li>`).join('')}</ol>
     ${STATE.scenario.evidence_change && !STATE.changes.length ? '<button data-scenario-change="1">관련자 증빙 접수 기록</button>' : ''}
+    ${id === 'B' ? `<p><button type="button" data-start-demo="C" ${group.some((r) => r.status === '소명 대기') ? '' : 'disabled'}>C: 이 요청으로 증빙 부족·반려 시연 이어가기</button></p>` : ''}
     ${reviewSummary()}<h2>회계팀 영향</h2><p class="note">시연에서는 최종 승인(팀 전결 또는 임원 승인)과 같은 처리에서 회계팀 인계가 자동으로 생깁니다. 임원 승인 대기·소명 미비·반려 건은 인계되지 않습니다.</p>
     ${table('인계 차단 사유', acct.blocked)}${table('인계 가능', acct.ready)}${table('생성된 회계 업무', acct.tasks, true)}<p><button class="ghost" data-end-demo="1">시연 종료</button></p>`;
 }
@@ -740,11 +751,21 @@ function route(samePage = false) {
   const st = demo ? demoState : workState;
   document.body.classList.toggle('demo-mode', demo);
   $('#demo-banner').hidden = !demo;
-  $('#demo-banner-text').textContent = demo ? `시연 ${DEMO.scenario} · 가상 데이터(원자료 아님) · 승인·회신·지급은 모의` : '';
+  $('#demo-banner-text').textContent = demo ? `시연 ${DEMO.scenario} · 원자료 기준 · 처리 기록은 이 세션에만 저장` : '';
   saveDemo();
+  const beacon = $('#demo-issues');
+  beacon.hidden = !(demo && st?.scenario);
+  if (!beacon.hidden) {
+    const count = st.review_items.filter((x) => !x.done).length;
+    $('#demo-issues-count').textContent = `${count}건`;
+    beacon.setAttribute('aria-label', `현재 시연의 확인 필요 항목 ${count}건 보기`);
+  }
+  const continueC = document.querySelector('.demo-menu [data-start-demo="C"]');
+  continueC.disabled = !(DEMO?.scenario === 'B' && demoState?.requests.some((r) => r.unit_id === 'G-034' && r.status === '소명 대기'));
+  continueC.title = continueC.disabled ? 'B에서 주소 변경 후 그룹 요청을 작성하면 이어갈 수 있습니다.' : '';
   if (!st) { setConn('wait'); $('#view').innerHTML = '<p class="muted">자료를 불러오는 중…</p>'; return; }
   selectState(st);
-  if (cpContext !== st.session_id) switchChat(st, demo);
+  if (cpContext !== st.session_id || cpMode.textContent !== (demo ? `시연 ${st.scenario.id} · 원자료 기준` : '업무 작업공간')) switchChat(st, demo);
   const [page = '', arg = ''] = pagePath().split('/');
   const view = { '': demo ? demoHub : home, agencies: () => agenciesView(LAST_Q), agency: () => agencyView(arg), issues: issuesView, payout: payoutView, cases: casesView, changes: () => changesView(arg), draft: () => draftView(arg) }[page] || (demo ? demoHub : home);
   hideTip(); // 다시 그리면 아이콘이 바뀌므로 열린 용어 설명을 닫는다
@@ -775,7 +796,7 @@ async function startDemo(scenario, btn) {
     DEMO = { sid: out.demo_session_id, scenario: out.scenario };
     demoState = null; saveDemo(); applyState(out.state);
     location.hash = '#/demo'; route();
-  } catch (e) { await handleError(e); }
+  } catch (e) { if (scenario === 'C' && isDemo()) notify(e.reason || e.message, 'warn'); else await handleError(e); }
   finally { busy = false; btn.disabled = false; }
 }
 async function endDemo(btn) {
@@ -887,11 +908,11 @@ function switchChat(st, demo) {
   const log = $('#cp-log');
   if (cpContext) cpLogs.set(cpContext, [...log.childNodes]);
   cpContext = st.session_id;
-  const mode = demo ? `시연 ${st.scenario.id} · 가상 데이터` : '업무 작업공간';
+  const mode = demo ? `시연 ${st.scenario.id} · 원자료 기준` : '업무 작업공간';
   cpMode.textContent = mode;
   log.setAttribute('aria-label', `${mode} 대화`);
   if (cpLogs.has(cpContext)) log.replaceChildren(...cpLogs.get(cpContext));
-  else { log.replaceChildren(); say('ai', esc(`${demo ? `시연 ${st.scenario.id} 가상 데이터로 답하는 새 대화입니다. 업무 작업공간 대화와 섞이지 않습니다.` : '업무 작업공간 대화입니다.'} ${GREETING}`)); }
+  else { log.replaceChildren(); say('ai', esc(`${demo ? `시연 ${st.scenario.id}의 원자료와 이 세션 기록으로 답합니다. 업무 작업공간 대화와 섞이지 않습니다.` : '업무 작업공간 대화입니다.'} ${GREETING}`)); }
   document.dispatchEvent(new CustomEvent('w07:session', { detail: { sid: cpContext, demo, scenario: demo ? st.scenario.id : null } }));
 }
 // 가상 ERP 패널(public/erp.js)과의 연결 고리(계약 §2). 내부 변수는 이것으로만 내보낸다.

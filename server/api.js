@@ -73,7 +73,7 @@ export async function handleApi(req, res, pathname) {
 
     const sid = sessionId(req);
 
-    // A/B 시연 시작: 업무 작업공간(부모)에 종속된 하위 세션. 같은 부모의 진행 중 시연은 먼저 종료한다(한 번에 하나).
+    // 시연 시작: C는 B의 요청·변경 이력을 같은 세션에서 이어받는다.
     if (m === 'POST' && pathname === '/api/demo-session') {
       const body = await readJson(req);
       allowOnly(body, ['scenario']);
@@ -81,6 +81,15 @@ export async function handleApi(req, res, pathname) {
       const out = await tx(async (c) => {
         const parent = await W.lockSession(c, sid);
         if (parent.scenario) throw new HttpError(403, 'DEMO_NESTED', '시연 세션 안에서 다른 시연을 시작할 수 없습니다.');
+        if (body.scenario === 'C') {
+          const active = (await c.query('SELECT session_id, scenario FROM sessions WHERE parent_id = $1 AND ended_at IS NULL FOR UPDATE', [sid])).rows[0];
+          if (!active || !['B', 'C'].includes(active.scenario)) throw new HttpError(409, 'RULE_BLOCKED', '먼저 B 시연에서 주소를 변경하고 그룹 지급 요청을 작성하세요.');
+          const current = await W.compute(c, active.session_id);
+          if (!current.requests.some((r) => r.unit_id === 'G-034' && r.status === '소명 대기'))
+            throw new HttpError(409, 'RULE_BLOCKED', 'B 시연에서 관련자 그룹의 소명 대기 요청을 먼저 작성하세요.');
+          if (active.scenario === 'B') await c.query("UPDATE sessions SET scenario = 'C' WHERE session_id = $1", [active.session_id]);
+          return { demo_session_id: active.session_id, scenario: 'C', ended_previous: [], state: W.publicState(await W.compute(c, active.session_id), active.session_id) };
+        }
         const ended = (await c.query('UPDATE sessions SET ended_at = now() WHERE parent_id = $1 AND ended_at IS NULL RETURNING session_id', [sid])).rows.map((x) => x.session_id);
         const demoSid = randomUUID();
         await c.query('INSERT INTO sessions (session_id, scenario, parent_id) VALUES ($1, $2, $3)', [demoSid, body.scenario, sid]);
@@ -203,7 +212,7 @@ export async function handleApi(req, res, pathname) {
         // 처리 요청(write)·요청서(draft)·인계 상태(handoff)는 서버가 바로 답한다. 그 밖의 질문은 AI가 서버 문장 목록에서 고른다(키워드로 못 알아들은 질문 포함).
         let ok = llmConfigured() && !['write', 'draft', 'handoff'].includes(f.intent);
         if (ok) {
-          // 한도: 작업공간당 하루 20회(A/B 시연 하위 세션은 부모 작업공간과 합산), 전체 하루 300회(사용자 승인 초기값). 초과하면 규칙 답변.
+          // 한도: 작업공간당 하루 20회(A/B/C 시연은 부모 작업공간과 합산), 전체 하루 300회. 초과하면 규칙 답변.
           // 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다(한 사람이 전체 한도를 소진해 다른 사용자를 막지 않게).
           const ses = (await c.query(`UPDATE sessions SET llm_count = CASE WHEN llm_day = current_date THEN llm_count + 1 ELSE 1 END, llm_day = current_date
             WHERE session_id = COALESCE((SELECT parent_id FROM sessions WHERE session_id = $1), $1) RETURNING llm_count`, [sid])).rows[0]?.llm_count;
@@ -250,7 +259,7 @@ export async function handleApi(req, res, pathname) {
       allowOnly(body, ['action', 'dup_key', 'id', 'step', 'note']);
       if (typeof body.action !== 'string') throw new HttpError(400, 'BAD_INPUT', 'action이 필요합니다.');
       return await write(req, res, sid, body, async (c) => {
-        if ((await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario) throw new HttpError(409, 'RULE_BLOCKED', 'A/B 시연 세션에서는 입금 예정 비콘 시연을 쓸 수 없습니다.');
+        if ((await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario) throw new HttpError(409, 'RULE_BLOCKED', 'A/B/C 시연 세션에서는 입금 예정 비콘 시연을 쓸 수 없습니다.');
         return Demo.act(c, sid, body);
       });
     }
