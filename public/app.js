@@ -934,7 +934,9 @@ function renderChips() {
   const unit = CHECKS.find((c) => c.period_ym === THIS_MONTH && c.pending_count && c.required === EXEC) || CHECKS.find((c) => c.mismatch);
   const focus = FLAGS[0]?.agency_id || unit?.members.find((m) => m !== unit.members[0]) || unit?.members[0];
   // 패널이 작아 자주 쓰는 3개만(나머지는 입력창 예시·직접 입력으로)
-  const chips = ['이번 달 판매장려금 지급 대상 보여줘', focus && `${focus}는 왜 임원 승인이 필요해?`, '소명이 필요한 부분을 정리해 줘'].filter(Boolean);
+  const name = focus && nameOf(focus).replace(/\s*\(.*\)\s*$/, ''); // 코드 대신 상호로 묻는다(코드는 기본 숨김)
+  const chips = ['이번 달 판매장려금 지급 대상 보여줘', name && `${name}는 왜 임원 승인이 필요해?`, '소명이 필요한 부분을 정리해 줘'].filter(Boolean);
+  $('#cp-input').placeholder = name ? `예: ${name}는 왜 임원 승인이 필요해?` : '예: 이번 달 지급 대상 보여줘';
   $('#cp-chips').innerHTML = chips.map((c) => `<button type="button" data-ask="${esc(c)}">${esc(c)}</button>`).join('');
 }
 $('#cp-form').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#cp-input').value.trim(); if (v) ask(v); $('#cp-input').value = ''; });
@@ -952,7 +954,7 @@ async function startSession(forceNew = false) {
     $('#view').innerHTML = `<h1>작업 자료를 불러오지 못했습니다</h1><p>${esc(e.reason || e.message)}</p><p><button data-retry="1">다시 연결</button></p>`;
   } finally { clearTimeout(slow); }
 }
-for (const el of [$('#view'), $('#cp-log')]) { // 계약 §3: 다시 그릴 때마다 새로 들어온 글자의 코드를 감싼다
+for (const el of [$('#view'), $('#cp-log'), $('#notice')]) { // 계약 §3: 다시 그릴 때마다 새로 들어온 글자의 코드를 감싼다
   wrapRefs(el);
   new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) wrapRefs(n); else if (n.nodeType === 3 && n.parentElement) wrapRefs(n.parentElement); }).observe(el, { childList: true, subtree: true });
 }

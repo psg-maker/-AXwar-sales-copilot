@@ -45,19 +45,21 @@ for (const [tab, erp] of [[salesTab, false], [erpTab, true]]) tab.addEventListen
 function updateBadge(n) {
   const badge = n ? `<span class="erp-badge">${n}</span>` : '';
   $('#erp-count').textContent = n ? String(n) : '';
-  $('#erp-open').innerHTML = `회계팀 ERP 열기 <span id="erp-badge" aria-live="polite">${n || ''}</span>`;
+  $('#erp-open').innerHTML = `회계팀 ERP ${panel.hidden ? '열기' : '닫기'} <span id="erp-badge" class="erp-badge" aria-live="polite">${n ? `<span class="sr">신규 </span>${n}<span class="sr">건</span>` : ''}</span>`;
   $('#erp-tab-badge').innerHTML = badge;
 }
-function visible() { return !panel.hidden && document.visibilityState === 'visible'; }
+// 시연 세션이면 패널을 닫아 두어도 조회한다(닫힌 동안 들어온 건을 'ERP 열기' 배지로 알림). 계약 §4 2026-11-13 Claude 정정.
+function visible() { return document.visibilityState === 'visible'; }
+let last = [];
 function stop(message) { stopped = true; clearInterval(timer); timer = null; $('#erp-content').innerHTML = `<p class="note">${esc(message)}</p>`; }
 function money(n) { return `${Number(n).toLocaleString('ko-KR')}원`; }
+// 신규 = 회계 담당자가 아직 확인하지 않은 건. '수신함' 메뉴나 그 건을 누르면 확인한 것으로 친다(목록이 보인다고 바로 지우지 않음).
 function render(items) {
-  const fresh = panel.hidden ? 0 : items.filter((x) => !seen.has(x.request_id)).length;
-  for (const x of items) seen.add(x.request_id);
-  updateBadge(fresh);
-  $('#erp-content').innerHTML = items.length ? items.map((x) => `<article class="erp-item"><h3>${esc(x.unit_name)} <span class="ref" data-ref="code">${esc(x.unit_id)}</span></h3>
+  last = items;
+  updateBadge(items.filter((x) => !seen.has(x.request_id)).length);
+  $('#erp-content').innerHTML = items.length ? items.map((x) => `<article class="erp-item" data-id="${esc(x.request_id)}" tabindex="0"><h3>${seen.has(x.request_id) ? '' : '<span class="erp-new">신규</span> '}${esc(x.unit_name)} <span class="ref" data-ref="code">${esc(x.unit_id)}</span></h3>
     <p><b>합산액</b> ${money(x.total_krw)} · <b>필요 승인</b> ${esc(x.required)}</p><p><b>상태</b> ${esc(x.status)} · <b>인계 시각</b> ${esc(String(x.handed_off_at).replace('T', ' ').slice(0, 16))}</p>
-    <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th>장려금</th><th class="num">금액</th><th>계좌</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td><span class="ref" data-ref="code">${esc(p.rebate_id)}</span></td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 건이 없습니다</p>';
+    <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th class="ref" data-ref="code">장려금</th><th class="num">금액</th><th>계좌</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td class="ref" data-ref="code">${esc(p.rebate_id)}</td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 건이 없습니다</p>';
 }
 async function poll() {
   if (busy || stopped || !visible() || !session || !window.W07) return;
@@ -97,8 +99,11 @@ openButton.addEventListener('click', () => {
   openButton.setAttribute('aria-expanded', String(open));
   $('#erp-open').setAttribute('aria-expanded', String(open));
   if (open) { setTab(true); poll(); } else setTab(false);
+  updateBadge(last.filter((x) => !seen.has(x.request_id)).length); // 열기/닫기 문구
 });
-document.querySelector('[data-menu="inbox"]').addEventListener('click', () => poll());
+document.querySelector('[data-menu="inbox"]').addEventListener('click', () => { for (const x of last) seen.add(x.request_id); render(last); poll(); });
+$('#erp-content').addEventListener('click', (e) => { const id = e.target.closest('.erp-item')?.dataset.id; if (id && !seen.has(id)) { seen.add(id); render(last); } });
+$('#erp-content').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.closest('.erp-item')?.click(); });
 document.addEventListener('w07:session', (e) => resetSession(e.detail || {}));
 document.addEventListener('visibilitychange', () => { if (visible()) poll(); });
 narrow.addEventListener('change', () => { if (narrow.matches && document.body.classList.contains('erp-split')) setTab(false); });
