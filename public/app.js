@@ -22,7 +22,7 @@ const codeNote = (text) => `<span class="code ref" data-ref="code">${esc(text)}<
 const CODE = '(?:AR-D|PR|DP|DR|RB|CH|CS|TR|TD|D[A-D]?|T|G)-\\d{3,5}(?:-\\d+)?';
 const CODE_RE = new RegExp(`\\(${CODE}\\)|(?<![A-Za-z0-9-])${CODE}(?!\\d)`, 'g');
 function wrapRefs(root) {
-  const skip = '.ref, script, style, textarea, option, select, pre, input';
+  const skip = '.ref, script, style, textarea, option, select, input';
   const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement?.closest(skip) ? NodeFilter.FILTER_REJECT : n.data.search(CODE_RE) >= 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
   const nodes = [];
   while (w.nextNode()) nodes.push(w.currentNode);
@@ -40,7 +40,7 @@ function wrapRefs(root) {
   }
 }
 // 거래처·지급 관리: 기존 두 화면(#/agencies, #/payout)을 탭 링크로 묶는다. 해시·코파일럿 링크는 그대로.
-const mgmtTabs = (cur) => `<nav class="subtabs" aria-label="거래처·지급 관리">${[['agencies', '거래처·장려금 현황'], ['payout', '지급 요청·승인']].map(([p, l]) => `<a href="#/${p}"${p === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+const mgmtTabs = (cur) => `<nav class="subtabs" aria-label="거래처·지급 관리">${[['agencies', '1. 지급 대상 검토'], ['payout', '3. 승인·회계 전달']].map(([p, l]) => `<a href="#/${p}"${p === cur ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 let LAST_Q = ''; // 거래처 검색어: 상세·탭을 오가도 유지(새로고침하면 비움)
 
 const AS_OF = '2026-07-01';
@@ -220,12 +220,12 @@ function draftLetter(agencyId) {
   const past = CHECKS.filter((c) => c.unit_id === u && c.mismatch);
   const flags = FLAGS.filter((f) => g ? g.members.includes(f.agency_id) : f.agency_id === agencyId);
   const lines = [
-    `[소명 요청서 초안] 수신: ${a.agency_name}(${a.agency_id}) 대표 ${a.representative_name}`,
+    `[소명 요청서 초안] 수신: ${a.agency_name} 대표 ${a.representative_name}`,
     '',
     '1. 요청 배경',
-    g ? `- 등록 정보 비교 결과 ${g.members.join('·')}이(가) 동일 관련자 그룹으로 연결됩니다(${whyText(u)}).` : '- 등록 정보 확인이 필요합니다.',
+    g ? `- 등록 정보 비교 결과 ${g.members.map(nameOf).join('·')}이(가) 동일 관련자 그룹으로 연결됩니다(${linkReason(u)}).` : '- 등록 정보 확인이 필요합니다.',
     ...past.map((c) => `- ${c.period_ym} 그룹 합산 장려금 ${krw(c.total_krw)}: 규정상 ${c.required} 승인 대상이나 승인 기록은 ${c.approvers.join(', ')}입니다.`),
-    ...flags.map((f) => `- ${f.deposit_date} 입금(${f.deposit_id}, ${krw(won(f.amount_krw))})이 등록계좌가 아닌 ${f.bank_account_no}(${f.account_owners.join('·') || '미등록'} 등록계좌)에서 확인됩니다.`),
+    ...flags.map((f) => `- ${f.deposit_date} 대금 입금(${krw(won(f.amount_krw))})이 등록계좌가 아닌 ${f.bank_account_no}(${f.account_owners.map(nameOf).join('·') || '미등록'} 등록계좌)에서 확인됩니다.`),
     '',
     '2. 제출 요청 증빙(정황별 필수)',
     ...requiredEvidence({ group_links: g ? g.links : [], deposit_flags: flags, past_mismatch: past.map((c) => c.period_ym) }).map((e) => `- ${e.label}`),
@@ -244,24 +244,38 @@ function draftLetter(agencyId) {
 // ---------- 화면 ----------
 function progressStats() {
   const reqs = STATE.requests.filter((r) => r.status !== '취소');
-  const pendingRows = D.rebates.filter((r) => r.period_ym === THIS_MONTH && r.approval_status === '미지급');
-  const notYet = pendingRows.filter((r) => !reqForRebate(r.rebate_id)).length;
+  const pending = D.rebates.filter((r) => r.period_ym === THIS_MONTH && r.approval_status === '미지급');
+  const units = CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count);
+  const notYet = pending.filter((r) => !reqForRebate(r.rebate_id)).length;
   const count = (sts) => reqs.filter((r) => sts.includes(r.status)).length;
+  const counts = {
+    evidence: count(['소명 대기', '재검토 필요']),
+    approval: count(['작성됨', '회신 확인', '내부 검토 완료', '임원 승인 대기', '반려']),
+    handoff: count(['승인']),
+    handed: count(POST_HANDOFF),
+  };
+  const teamIds = new Set(units.filter((c) => c.required === TEAM).flatMap((c) => c.members));
+  const teamRows = pending.filter((r) => teamIds.has(r.agency_id));
+  const processed = (r) => { const req = reqForRebate(r.rebate_id); return req && ['승인', ...POST_HANDOFF].includes(req.status); };
+  const teamProcessed = teamRows.filter(processed).length;
+  const execRows = pending.filter((r) => !teamIds.has(r.agency_id));
+  const execProcessed = execRows.filter(processed).length;
   const items = [
     ['요청 전(장려금 건)', `${notYet}건`],
-    ['소명 대기·재검토(요청)', `${count(['소명 대기', '재검토 필요'])}개`],
-    ['승인 대기(요청)', `${count(['작성됨', '회신 확인', '내부 검토 완료', '임원 승인 대기', '반려'])}개`],
-    ['승인·인계 대기(요청)', `${count(['승인'])}개`],
-    ['회계 인계 이후(요청·모의)', `${count(['회계 인계', '지급 처리 기록(모의)', '지급 실패(모의)'])}개`],
+    ['소명 대기·재검토(요청)', `${counts.evidence}개`],
+    ['승인 대기(요청)', `${counts.approval}개`],
+    ['승인·인계 대기(요청)', `${counts.handoff}개`],
+    ['회계 인계 이후(요청·모의)', `${counts.handed}개`],
   ];
-  return `<div class="stats">${items.map(([k, v]) => `<div class="stat"><span class="muted">${k}</span><b>${v}</b></div>`).join('')}</div>
+  const html = `<div class="stats">${items.map(([k, v]) => `<div class="stat"><span class="muted">${k}</span><b>${v}</b></div>`).join('')}</div>
     <p class="muted">장려금은 ‘건’, 지급 요청은 ‘개’로 셉니다(관련자 그룹은 여러 건이 요청 1개). 승인·인계는 실제 지급 완료가 아닙니다.</p>`;
+  return { reqs, pending, units, notYet, counts, teamRemaining: teamRows.length - teamProcessed, teamProcessed, execRemaining: execRows.length - execProcessed, execProcessed, html };
 }
 
 function home() {
-  const now = CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count);
+  const stats = progressStats();
+  const { units: now, pending } = stats;
   const exec = now.filter((c) => c.required === EXEC);
-  const team = now.filter((c) => c.required === TEAM);
   const past = CHECKS.filter((c) => c.mismatch);
   const pastUnits = [...new Set(past.map((c) => c.unit_id))];
   const flagAgencies = [...new Set(FLAGS.map((f) => f.agency_id))];
@@ -270,78 +284,103 @@ function home() {
   // 카드 순서: 누구 → 무엇이 문제 → 왜 → 다음 할 일 → (펼치면) 식별 정보
   const card = (kind, title, body, actions, key, detail = '') => `<div class="todo ${kind}"><div class="body"><div class="title">${title}</div>${body}
       ${detail ? `<details data-key="${esc(key)}"><summary>식별 정보</summary><p class="muted">${detail}</p></details>` : ''}</div><div class="actions">${actions}</div></div>`;
+  const completed = [];
   const todos = [
     ...exec.map((c) => {
+      const r = stats.reqs.find((r) => r.unit_id === c.unit_id || c.rows.some((row) => r.rebate_ids.includes(row.rebate_id)));
+      if (r && POST_HANDOFF.includes(r.status) && !r.stale_reason && !r.account_recheck?.length) {
+        completed.push(`<p>${agencyNames(c.members)} · <b>처리됨(회계 전달)</b> · ${esc(r.status)} <a href="#/payout/${esc(c.members[0])}">요청 내역 보기</a></p>`);
+        return '';
+      }
+      const [label, next] = !r ? ['임원 승인 필요 · 다음: 지급 요청 만들기', '지급 요청 만들기']
+        : r.stale_reason || r.account_recheck?.length ? ['재확인 필요 · 처리 보류', '재확인 사유 보기']
+        : r.status === '소명 대기' ? [`소명 증빙 접수 중(${r.evidence.length - evidenceLeft(r)}/${r.evidence.length})`, '증빙 접수·확인']
+        : r.status === '승인' ? [r.handoff_hold?.length ? '계좌 확인 대기' : '회계 전달 준비', r.handoff_hold?.length ? '계좌 확인 후 전달' : '회계 전달하기']
+        : ({ '회신 확인': ['임원 상신 준비', '상신 준비 확인'], '내부 검토 완료': ['임원 상신 준비', '상신 준비 확인'], '임원 승인 대기': ['임원 회신 대기', '임원 회신 확인'], '반려': ['반려 · 보완 필요', '반려 사유·보완 확인'], '재검토 필요': ['재검토 필요', '재검토하기'], '작성됨': ['임원 상신 준비', '상신 준비 확인'] }[r.status] || [r.status, '요청 내역 보기']);
       const grp = c.members.length > 1, eachUnder = c.rows.every((r) => won(r.rebate_amount_krw) <= LIMIT_KRW);
-      const needEvidence = FLAGS.some((f) => c.members.includes(f.agency_id)) || CHECKS.some((x) => x.unit_id === c.unit_id && x.mismatch);
-      return card('warn', `${who(c.members)}의 ${month} 장려금은 임원 승인이 필요합니다`,
+      return card('warn', `${who(c.members)}의 ${month} 장려금 · ${esc(label)}`,
         `${grp ? `<p class="names">${agencyNames(c.members)}</p>` : ''}
         <p>${grp ? '합산' : '월'} 장려금 <b>${krw(c.total_krw)}</b> · 기준 ${krw(LIMIT_KRW)} 초과 ${tag('derived')}</p>
-        ${grp ? `<p class="muted">${linkReason(c.unit_id)}${eachUnder ? ' 한 곳씩 보면 각각 기준 이하입니다.' : ''}</p>` : ''}
-        <p class="next">다음 할 일: ${needEvidence ? '소명·증빙을 확인한 뒤 ' : ''}임원에게 ${term('상신')}하세요.</p>`,
-        `<a class="btn" href="#/payout/${esc(c.members[0])}">지급 요청에서 처리</a> <a class="btn ghost" href="#/issues">근거 보기</a>`,
+        <p class="muted">${grp ? `${eachUnder ? '각 가게는 200만 원 이하지만 ' : ''}${esc(linkReason(c.unit_id))} 합산 ${krw(c.total_krw)} → 규정상 영업임원 승인 대상입니다.` : '월 장려금이 200만 원을 넘어 규정상 영업임원이 확인합니다.'}</p>
+        <p class="next">다음 할 일: ${esc(next)}</p>`,
+        `<a class="btn" href="#/payout/${esc(c.members[0])}">${esc(next)}</a>`,
         `home-exec-${c.unit_id}`, `${grp ? `그룹 ${esc(c.unit_id)} · ` : ''}거래처 코드 ${c.members.map(esc).join(', ')} · 장려금 ${c.rows.length}건`);
     }),
     ...pastUnits.map((u) => {
       const ms = past.filter((c) => c.unit_id === u), members = groupMembers(u);
-      return card('bad', `${who(members)}의 과거 승인 기록이 규정과 다릅니다`,
+      return card('warn', `${who(members)}의 승인 근거 미확인(위반 확정 아님)`,
         `${members.length > 1 ? `<p class="names">${agencyNames(members)}</p>` : ''}
         <p>${ms.length}개월(${ms.map((c) => esc(c.period_ym)).join(', ')}) · 필요한 승인 ${[...new Set(ms.map((c) => c.required))].join(', ')}, 실제 승인 ${[...new Set(ms.flatMap((c) => c.approvers))].join(', ')} ${tag('derived')}</p>
-        <p class="muted">부정이 확정된 것은 아닙니다. 승인 당시 사유를 확인해야 합니다.</p>
+        <p class="muted">위반 확정 아님 — 임원 승인 기록이 빠졌는지, 합산을 놓쳤는지 확인</p>
         <p class="next">다음 할 일: 근거를 확인하고 소명을 요청하세요.</p>`,
         `<a class="btn" href="#/issues">근거 확인</a>`,
         `home-past-${u}`, `${members.length > 1 ? `그룹 ${esc(u)} · ` : ''}거래처 코드 ${members.map(esc).join(', ')} · 해당 월 합계 ${krw(ms.reduce((s, c) => s + c.total_krw, 0))}`);
     }),
     ...flagAgencies.map((id) => {
       const fs = FLAGS.filter((f) => f.agency_id === id);
-      return card('warn', `${agn(id)} — 입금 계좌 확인이 필요합니다`,
+      return card('warn', `${agn(id)} — 대금 회수(물건값) 입금 계좌 확인이 필요합니다`,
         `<p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다. ${tag('src')}</p>
-        <p class="muted">장려금을 받은 계좌로 단정하지는 않습니다.</p>
+        <p class="muted">장려금 지급 계좌와는 다른 개념입니다. 장려금을 받은 계좌로 단정하지는 않습니다.</p>
         <p class="next">다음 할 일: 소명을 요청할 때 이 입금 기록을 포함하세요.</p>`,
         `<a class="btn ghost" href="#/agency/${esc(id)}">거래처 확인</a> <a class="btn ghost" href="#/issues">근거 보기</a>`,
         `home-flag-${id}`, `거래처 코드 ${esc(id)} · ${fs.map((f) => `${esc(f.deposit_id)} ${esc(f.deposit_date)} → ${esc(f.bank_account_no)}(${f.account_owners.map(agn).join('·')} 등록계좌)`).join(' / ')}`);
     }),
-    card('', `나머지 ${team.reduce((s, c) => s + c.pending_count, 0)}건은 팀에서 승인할 수 있습니다. 아직 승인 전입니다.`,
+    ...(stats.teamRemaining ? [card('', `팀 승인 대상: 남은 ${stats.teamRemaining}건 · 승인 처리 ${stats.teamProcessed}건`,
       `<p class="muted">거래처(관련 거래처는 묶음)별 월 합계가 ${krw(LIMIT_KRW)} 이하입니다. ${tag('derived')}</p>
       <p class="next">다음 할 일: 지급 요청을 만든 뒤 한 건씩 승인하세요.</p>`,
-      `<a class="btn ghost" href="#/payout">지급 요청하기</a>`, ''),
+      `<a class="btn ghost" href="#/payout">승인·회계 전달에서 처리</a>`, '')] : []),
   ];
-  const pending = D.rebates.filter((r) => r.period_ym === THIS_MONTH && r.approval_status === '미지급');
   return `<h1>이번 달 할 일</h1><p class="lead">이번 달 지급 대기를 확인하고, 필요한 팀·임원 승인을 진행하세요.</p>
     <p class="muted">이번 달은 2026년 6월분 장려금이며, 기준일은 ${AS_OF}로 가정합니다 ${tag('assume')}</p>
     <h2>6월 지급 대기</h2>
     <section class="summary" aria-label="6월 지급 대기 요약">
-      <div class="summary-total"><span class="muted">지급 대기 장려금</span><b>총 ${pending.length}건</b><span class="muted">${krw(pending.reduce((s, r) => s + won(r.rebate_amount_krw), 0))} ${tag('src')} · 지급 요청으로는 ${now.length}개(관련 거래처는 묶어서 1개)</span></div>
+      <div class="summary-total"><span class="muted">지급 대기 장려금</span><b>총 ${pending.length}건</b><span class="muted">${krw(pending.reduce((s, r) => s + won(r.rebate_amount_krw), 0))} ${tag('src')} · 승인 단위 ${now.length}개(관련 거래처는 묶어서 1개)</span></div>
       <div class="summary-split">
-        <div><span class="muted">팀 승인 가능</span><b>${team.reduce((s, c) => s + c.pending_count, 0)}건</b><span class="muted">아직 승인 전 ${tag('derived')}</span></div>
-        <div class="warn"><span class="muted">임원 승인 필요</span><b>${exec.reduce((s, c) => s + c.pending_count, 0)}건</b><span class="muted">${krw(exec.reduce((s, c) => s + c.total_krw, 0))} ${tag('derived')}${exec.length ? ' · 먼저 처리' : ''}</span></div>
+        <div><span class="muted">팀 승인 대상</span><b>남은 ${stats.teamRemaining}건</b><span class="muted">승인 처리 ${stats.teamProcessed}건 ${tag('derived')}</span></div>
+        <div class="${stats.execRemaining ? 'warn' : ''}"><span class="muted">임원 승인 대상</span><b>남은 ${stats.execRemaining}건</b><span class="muted">승인 처리 ${stats.execProcessed}건 · ${krw(exec.reduce((s, c) => s + c.total_krw, 0))} ${tag('derived')}</span></div>
       </div>
     </section>
     <h2>먼저 처리할 일</h2>
     ${todos.join('')}
+    ${completed.length || stats.teamProcessed ? `<h2>처리된 일</h2>${completed.join('')}${stats.teamProcessed ? `<p>팀 승인 처리 ${stats.teamProcessed}건 · 승인 이후 계좌 확인·회계 전달 상태는 <a href="#/payout">승인·회계 전달</a>에서 확인하세요.</p>` : ''}` : ''}
     <section class="demo-area" aria-label="업무 작업 진행">
     <h2>작업 진행 현황 <span class="tag mock">현재 작업공간</span></h2>
-    ${progressStats()}
+    ${stats.html}
     <div class="stats">
-      <div class="stat"><span class="muted">소명 대기(보류 요청)</span><b>${loadReqs().filter((r) => r.status === '소명 대기').length}개</b>저장한 요청서 ${cases.length}건 ${tag('mock')}</div>
+      <div class="stat"><span class="muted">저장한 소명 요청서</span><b>${cases.length}건</b>${tag('mock')}</div>
     </div></section>`;
 }
 
 function agenciesView(q = '') {
   const june = new Map(D.rebates.filter((r) => r.period_ym === THIS_MONTH).map((r) => [r.agency_id, r]));
-  const rows = AG.filter((a) => !q || [a.agency_id, a.agency_name, a.representative_name].some((v) => v.includes(q)));
-  return `<h1>거래처·지급 관리</h1><p class="lead">거래처별 장려금과 요청 상태를 확인하고, 지급 요청을 진행하세요.</p>${mgmtTabs('agencies')}<p class="muted">대리점 ${AG.length}곳 ${tag('src')} · 관련 거래처 묶음은 규칙으로 계산 ${tag('derived')}</p>
-    <div class="filters"><label for="q">거래처 검색</label><input id="q" value="${esc(q)}" placeholder="상호·대표자·코드로 검색"></div>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="거래처·장려금 목록, 가로 스크롤"><table><thead><tr><th>거래처</th><th>대표자</th><th>관련 거래처</th><th class="num">6월 장려금</th><th>원본 지급 상태</th><th>지급 요청 ${tag('mock')}</th><th>코드</th></tr></thead><tbody>
-    ${rows.map((a) => {
-      const r = june.get(a.agency_id);
-      const g = G.groupOf.get(a.agency_id);
-      return `<tr class="${g ? 'related' : ''}"><td>${agn(a.agency_id)}</td><td>${esc(a.representative_name)}</td>
-        <td>${g ? `<span class="pill neutral" title="그룹 ${esc(g.group_id)}">${g.members.length}곳 묶음</span>` : '-'}</td>
+  const matches = new Set(AG.filter((a) => !q || [a.agency_id, a.agency_name, a.representative_name].some((v) => v.includes(q))).map((a) => a.agency_id));
+  const units = [...new Set(AG.map((a) => unitOf(a.agency_id)))].filter((u) => groupMembers(u).some((id) => matches.has(id)));
+  const priority = (u) => groupMembers(u).length > 1 || CHECKS.some((c) => c.unit_id === u && c.period_ym === THIS_MONTH && c.required === EXEC);
+  units.sort((a, b) => Number(priority(b)) - Number(priority(a)));
+  const head = `<tr><th>거래처</th><th>대표자</th><th>관련 거래처</th><th class="num">6월 장려금</th><th>원본 지급 상태</th><th>지급 요청 ${tag('mock')}</th><th class="ref" data-ref="code">코드</th></tr>`;
+  const row = (id) => {
+    const a = agency(id);
+    const r = june.get(a.agency_id);
+    const g = G.groupOf.get(a.agency_id);
+    return `<tr class="${g ? 'related' : ''}"><td>${agn(a.agency_id)}</td><td>${esc(a.representative_name)}</td>
+        <td>${g ? `관련 거래처 ${g.members.length}곳` : '-'}</td>
         <td class="num">${r ? krw(won(r.rebate_amount_krw)) : '-'}</td>
         <td>${a.rebate_eligible !== 'True' ? '<span class="pill warn">장려금 대상 아님</span>' : r ? esc(r.approval_status) : '-'}</td>
         <td>${(() => { const q = r && reqForRebate(r.rebate_id); return q ? `<a href="#/payout/${esc(a.agency_id)}">${esc(q.status)}</a>` : '-'; })()}</td>
-        <td>${codeNote(a.agency_id)}</td></tr>`;
+        <td class="ref" data-ref="code">${codeNote(a.agency_id)}</td></tr>`;
+  };
+  return `<h1>1. 지급 대상 검토</h1><p class="lead">거래처·장려금 현황을 확인하세요. 관련 거래처는 한 묶음으로 검토하고, 정황이 없는 팀 전결 건은 3. 승인·회계 전달로 바로 진행합니다.</p>${mgmtTabs('agencies')}<p class="muted">대리점 ${AG.length}곳 ${tag('src')} · 관련 거래처 묶음은 규칙으로 계산 ${tag('derived')}</p>
+    <div class="filters"><label for="q">거래처 검색</label><input id="q" value="${esc(q)}" placeholder="상호·대표자·코드로 검색"></div>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="거래처·장려금 목록, 가로 스크롤"><table><thead>${head}</thead><tbody>
+    ${units.map((u) => {
+      const members = groupMembers(u);
+      if (members.length === 1) return row(members[0]);
+      const c = CHECKS.find((c) => c.unit_id === u && c.period_ym === THIS_MONTH);
+      return `<tr class="related${c?.required === EXEC ? ' warn' : ''}" data-unit="${esc(u)}"><td colspan="7"><b>${agencyNames(members)}</b> ${codeNote(u)}
+        <p>관련 거래처 ${members.length}곳 · 6월 합계 <b>${c ? krw(c.total_krw) : '없음'}</b> ${tag('derived')} · 필요 승인 ${c ? esc(c.required) : '-'}${c ? ` (기준 ${krw(LIMIT_KRW)} ${c.total_krw > LIMIT_KRW ? '초과' : '이하'})` : ''}</p>
+        <p class="muted">${esc(linkReason(u))}</p>
+        <details data-key="agencies-${esc(u)}"><summary>거래처별 장려금·지급 상태 보기</summary><table><thead>${head}</thead><tbody>${members.map(row).join('')}</tbody></table></details>
+      </td></tr>`;
     }).join('') || '<tr><td colspan="7">검색 결과가 없습니다. 상호나 대표자 이름을 다시 확인하세요.</td></tr>'}
     </tbody></table></div>`;
 }
@@ -356,7 +395,7 @@ function agencyView(id) {
   const u = unitOf(id);
   const due = CHECKS.find((c) => c.unit_id === u && c.period_ym === THIS_MONTH && c.pending_count);
   const req = loadReqs().find((r) => r.status !== '취소' && r.unit_id === u);
-  return `<p><a href="#/agencies">← 거래처·지급 관리</a></p><h1>${esc(a.agency_name)}</h1>
+  return `<p><a href="#/agencies">← 1. 지급 대상 검토</a></p><h1>${esc(a.agency_name)}</h1>
     <div class="note pay-status"><b>6월 지급</b> ${req ? `지급 요청 ${esc(req.status)} · 필요 승인 ${esc(req.required)}` : due ? `아직 지급 요청 전 · ${g ? '묶음 ' : ''}합계 ${krw(due.total_krw)} · 필요 승인 ${esc(due.required)}` : '이번 달 지급 대기 없음'}
       ${req || due ? ` <a class="btn" href="#/payout/${esc(id)}">지급 요청에서 보기</a>` : ''}${g ? `<br><span class="muted">관련 거래처와 함께 처리됩니다.</span>` : ''}</div>
     <dl class="kv"><dt>대표자</dt><dd>${esc(a.representative_name)} ${tag('src')}</dd><dt>주소</dt><dd>${esc(a.address)}</dd>
@@ -425,7 +464,7 @@ function changeCard(c) {
     `변경 후 판정: <b>${im.after.map(esc).join(' / ')}</b> ${tag('derived')}`,
     im.pending_effective && '<span class="pill warn">적용 예정</span> 적용일 이후 반영됩니다.',
     im.rechecked.length && `<span class="pill bad">재검토로 전환</span> ${im.rechecked.map(esc).join(', ')} → <a href="#/payout">지급 요청에서 확인</a>`,
-    im.notify_accounting.length && `<span class="pill warn">회계팀 확인 필요</span> 이미 인계된 요청: ${im.notify_accounting.map(esc).join(', ')}`,
+    im.notify_accounting.length && `<span class="pill warn">회계팀 확인 필요</span> 이미 인계된 요청 ${im.notify_accounting.length}개 ${codeNote(im.notify_accounting.join(', '))}`,
     im.post_review?.length && `<span class="pill warn">사후 검토</span> 적용일 이후 지급일이 기록된 건 ${im.post_review.length}건 판정 변경 → <a href="#/issues">확인 필요 화면</a>`,
     !im.rechecked.length && !im.notify_accounting.length && !im.post_review?.length && !im.pending_effective && '진행 중인 지급 요청·지급일 기록 건 중 판정이 바뀐 건은 없습니다.',
   ].filter(Boolean) : [];
@@ -483,7 +522,7 @@ function issuesView() {
     const ms = mm.filter((c) => c.unit_id === u).sort((a, b) => a.period_ym.localeCompare(b.period_ym));
     const ev = requiredEvidence({ group_links: g ? g.links : [], deposit_flags: FLAGS.filter((f) => members.includes(f.agency_id)), past_mismatch: ms.map((c) => c.period_ym) });
     const held = blockingFor(Q, [u]);
-    return `<div class="card"><h3>${who(members)}의 과거 승인 기록이 규정과 다릅니다 <span class="pill bad">규칙상 불일치</span>${held.length ? ' <span class="pill warn">판정 보류(자료 품질)</span>' : ''}</h3>
+    return `<div class="card"><h3>${who(members)}의 승인 근거 미확인(위반 확정 아님) <span class="pill warn">승인 근거 확인 필요</span>${held.length ? ' <span class="pill warn">판정 보류(자료 품질)</span>' : ''}</h3>
       ${g ? `<p class="names">${agencyNames(members)}</p>` : `<p class="names">${agn(u)}</p>`}
       ${held.length ? `<p class="note">자료 품질 문제로 이 판정은 그대로 믿을 수 없습니다: ${held.map((x) => esc(x.text)).join(' ')}</p>` : ''}
       <p>${ms.length}개월(${ms.map((c) => esc(c.period_ym)).join(', ')}) 동안 ${[...new Set(ms.map((c) => c.required))].join(', ')} 승인이 필요했지만 ${[...new Set(ms.flatMap((c) => c.approvers))].map(esc).join(', ')} 승인으로 기록됐습니다. ${tag('derived')}</p>
@@ -498,7 +537,7 @@ function issuesView() {
   }).join('');
   const suspect = flagAgencies.map((id) => {
     const fs = FLAGS.filter((f) => f.agency_id === id);
-    return `<div class="card"><h3>${agn(id)} — 입금 계좌 확인이 필요합니다 <span class="pill warn">추가 확인 필요</span></h3>
+    return `<div class="card"><h3>${agn(id)} — 대금 회수(물건값) 입금 계좌 확인이 필요합니다 <span class="pill warn">추가 확인 필요</span></h3>
       <p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다(${fs.map((f) => esc(f.deposit_date)).join(', ')}). ${tag('src')}</p>
       <p class="muted">물건값 입금 기록이므로 장려금을 받은 계좌로 단정하지는 않습니다.</p>
       <p class="next">다음 할 일: 아래 자료를 소명으로 요청하세요.</p><ul><li>입금 주체 확인 자료(누가 왜 다른 거래처 계좌로 보냈는지)</li><li>계좌 공유 사유 증빙</li></ul>
@@ -509,8 +548,8 @@ function issuesView() {
       ${fs.map((f) => `<tr><td>${esc(f.deposit_id)}</td><td>${esc(f.deposit_date)}</td><td class="num">${krw(won(f.amount_krw))}</td><td>${esc(f.bank_account_no)}</td><td>${f.account_owners.map(agn).join('·') || '미등록 계좌'}</td></tr>`).join('')}
       </tbody></table></div></details></div>`;
   }).join('');
-  return `<h1>확인 필요(이상 징후)</h1>
-    <p class="lead">확인할 거래처와 사유를 살펴보고, 자료가 부족하면 소명을 요청하세요.</p>
+  return `<h1>2. 확인 필요·소명 요청</h1>
+    <p class="lead">해당 건만: 정황이 있는 거래처의 사유를 확인하고 소명을 요청하세요. 필수 단계가 아니며, 정황이 없는 팀 전결 건은 1. 지급 대상 검토에서 3. 승인·회계 전달로 바로 진행합니다.</p>
     <p class="muted">확인이 필요한 정황이며, 부정이나 고의를 판단한 것이 아닙니다. 거래처별 월 장려금이 ${krw(LIMIT_KRW)} 이하이면 영업지원팀이, 넘으면 영업임원이 승인하며 관련 거래처는 합산합니다. ${tag('src')}</p>
     <section class="note" aria-label="업무 진행 순서"><b>업무 진행 순서</b><ol class="completion-list">
       <li><b>1 · 정상 처리</b> · <a href="#/payout">지급 요청</a> → 팀 승인 → 회계 인계 → ERP 수신.</li>
@@ -519,7 +558,7 @@ function issuesView() {
     </ol><span class="muted">2번과 3번은 같은 작업공간과 요청 이력을 이어갑니다.</span></section>
     ${reviewSummary()}
     ${none ? '<p class="note ok"><b>현재 탐지된 이상 징후가 없습니다.</b></p>' : ''}
-    <h2>① 서버 규칙으로 확인된 불일치</h2>
+    <h2>① 승인 근거 미확인(위반 확정 아님)</h2>
     ${confirmed || '<p class="muted">없음</p>'}
     ${postReviewBlock()}
     <h2>② 추가 확인이 필요한 의심 징후</h2>
@@ -536,13 +575,14 @@ function casesView() {
   const cases = loadCases();
   return `<h1>소명 요청·검토 내역</h1><p class="lead">소명 요청과 자료 접수 상태를 확인하고, 지급 요청에서 회신·증빙을 검토하세요.</p>
     <div class="note">회신과 증빙 접수는 <a href="#/payout">지급 요청</a>의 증빙 목록 한 곳에서 관리합니다. 여기에는 저장한 요청서와 연결된 요청의 진행 상황이 보입니다. ${tag('mock')} 요청서는 이 작업공간에 저장되며 실제로 발송되지 않습니다.</div>
+    <p class="muted">소명 요청서 저장만으로 지급 요청 상태는 바뀌지 않습니다. 정황이 있는 단위는 지급 요청을 만들 때 ‘소명 대기’로 시작합니다.</p>
     ${cases.length ? cases.map((c) => {
       const linked = loadReqs().filter((r) => r.unit_id === c.unit_id && r.evidence?.length);
       return `<div class="todo warn"><div class="body"><div class="title">${agn(c.agency_id)} 소명 요청 ${codeNote(`${c.case_id} · ${c.unit_id}`)}</div>
         <details><summary>요청서 보기</summary><pre>${esc(c.body)}</pre></details>
         ${linked.map((r) => `연결 요청 ${esc(r.request_id)} · <span class="pill ${STATUS_PILL[r.status]}">${esc(r.status)}</span> · 증빙 ${r.evidence.length - evidenceLeft(r)}/${r.evidence.length} 받음`).join('<br>') || '<span class="muted">연결된 지급 요청 없음</span>'}
         <br><span class="muted">${c.history.map((h) => `${esc(h.at.slice(0, 16).replace('T', ' '))} ${esc(h.note)}`).join('<br>')}</span></div></div>`;
-    }).join('') : (() => { const id = FLAGS[0]?.agency_id || CHECKS.find((c) => c.mismatch)?.members[0]; return `<div class="note">아직 소명 요청이 없습니다. ${id ? `<a href="#/agency/${esc(id)}">${esc(id)} 거래처</a>에서 초안을 만들거나, 코파일럿에 "${esc(id)} 소명 요청서 작성해 줘"라고 입력해 보세요.` : '현재 소명이 필요한 이상 징후가 없습니다.'}</div>`; })()}`;
+    }).join('') : (() => { const id = FLAGS[0]?.agency_id || CHECKS.find((c) => c.mismatch)?.members[0]; return `<div class="note">아직 소명 요청이 없습니다. ${id ? `<a href="#/agency/${esc(id)}">${esc(nameOf(id))}</a>에서 초안을 만들거나, 코파일럿에 "${esc(nameOf(id))} 소명 요청서 작성해 줘"라고 입력해 보세요.` : '현재 소명이 필요한 이상 징후가 없습니다.'}</div>`; })()}`;
 }
 
 const REVIEW_ITEMS = ['관련자 연결 근거(대표자·주소·계좌) 확인', '회신 증빙이 주소·계좌 공유 사유를 설명함', '과거 불일치 월의 승인 경위 확인', '입금 계좌 정황 확인'];
@@ -551,9 +591,9 @@ function evidenceBox(r) {
   const left = evidenceLeft(r);
   const target = r.members.find((m) => r.snapshot.deposit_flags.some((f) => f.agency_id === m)) || r.members[0];
   return `<div class="note evidence-box"><b>소명 대기</b> — 필수 증빙을 모두 받아야 보류가 풀립니다(${r.evidence.length - left}/${r.evidence.length} 받음) ${tag('assume')}
-    · <a href="#/draft/${esc(target)}">${esc(target)} 소명 요청서 만들기</a>
+    · <a href="#/draft/${esc(target)}">${esc(nameOf(target))} 소명 요청서 만들기</a>
     <div class="table-scroll" tabindex="0" role="region" aria-label="소명 필수 증빙 접수 상태, 가로 스크롤"><table><thead><tr><th>정황</th><th>필수 증빙</th><th>상태</th></tr></thead><tbody>
-    ${r.evidence.map((e) => `<tr><td>${{ address: '주소 공유', account: '계좌 공유', rep: '대표자 동일', deposit: '회수계좌 정황', past: '과거 승인 불일치' }[e.kind]}</td><td>${esc(e.label)}</td>
+    ${r.evidence.map((e) => `<tr><td>${{ address: '주소 공유', account: '계좌 공유', rep: '대표자 동일', deposit: '대금 회수계좌 정황', past: '승인 근거 미확인(위반 확정 아님)' }[e.kind]}</td><td>${esc(e.label)}</td>
       <td><label class="sr" for="ev-${esc(r.request_id)}-${e.id}">상태</label><select id="ev-${esc(r.request_id)}-${e.id}" data-ev="${e.id}" data-ev-req="${esc(r.request_id)}">${EVIDENCE_STATUS.map((st) => `<option ${st === e.status ? 'selected' : ''}>${st}</option>`).join('')}</select></td></tr>`).join('')}
     </tbody></table></div>
     <span class="muted">사유가 인정되어도 관련자 합산과 ${esc(r.required)} 승인은 유지됩니다(원본 규정).</span></div>`;
@@ -573,8 +613,9 @@ function accountingBox(r) {
 
 function payoutView() {
   const reqs = loadReqs();
+  const stats = progressStats();
   const blocked = blockedRebateIds(reqs);
-  const units = CHECKS.filter((c) => c.period_ym === THIS_MONTH && c.pending_count);
+  const units = stats.units;
   const open = units.filter((c) => !c.rows.some((r) => blocked.has(r.rebate_id)));
   const openTeam = open.filter((c) => c.required === TEAM);
   const waitTeam = reqs.filter((r) => r.required === TEAM && r.status === '작성됨');
@@ -583,21 +624,22 @@ function payoutView() {
   const btns = (r) => r.allowed_actions.filter((a) => !a.form && ACTION_LABEL[a.action])
     .map((a) => `<button class="${/reject|withdraw/.test(a.action) ? 'ghost' : ''}" data-act="${a.action}" data-req="${esc(r.request_id)}" data-ver="${r.version}" data-need="${esc(a.note_required || '')}">${esc(actionLabel(a.action))}</button>`).join(' ')
     + (r.blocked_reasons.length ? `<p class="muted">${r.blocked_reasons.map(esc).join('<br>')}</p>` : '');
-  return `<h1>거래처·지급 관리</h1><p class="lead">거래처별 장려금과 요청 상태를 확인하고, 지급 요청을 진행하세요.</p>${mgmtTabs('payout')}
+  return `<h1>3. 승인·회계 전달</h1><p class="lead">지급 요청을 만들고, 증빙 확인·승인 후 회계팀에 전달하세요. 정황이 있는 단위는 지급 요청을 만들 때 ‘소명 대기’로 시작합니다.</p>${mgmtTabs('payout')}
+    ${stats.html}
     <p class="muted">요청을 만들면 관련 거래처를 묶어 합산하고 필요한 승인자를 정합니다. 합계가 ${krw(LIMIT_KRW)}를 넘으면 임원에게 ${term('상신')}해야 합니다. ${tag('derived')}</p>
-    <details class="policy" data-key="pay-policy"><summary>보류·승인 규칙 자세히</summary><ul><li>${krw(LIMIT_KRW)}를 넘는 묶음은 팀 승인 버튼 없이 임원 상신만 할 수 있습니다.</li><li>승인된 요청만 회계팀으로 넘어갑니다.</li><li>과거 승인 불일치나 입금 계좌 정황이 있으면 소명 회신 전까지 보류되고, 회신 후 영업지원팀 내부 검토를 권합니다. ${tag('assume')}</li><li>승인·회신은 시연용입니다. ${tag('mock')}</li></ul></details>
+    <details class="policy" data-key="pay-policy"><summary>보류·승인 규칙 자세히</summary><ul><li>${krw(LIMIT_KRW)}를 넘는 묶음은 팀 승인 버튼 없이 임원 상신만 할 수 있습니다.</li><li>승인된 요청만 회계팀으로 넘어갑니다.</li><li>승인 근거 미확인(위반 확정 아님)이나 대금 회수 입금 계좌 정황이 있으면 소명 회신 전까지 보류되고, 회신 후 영업지원팀 내부 검토를 권합니다. ${tag('assume')}</li><li>승인·회신은 시연용입니다. ${tag('mock')}</li></ul></details>
     <h2>요청할 수 있는 6월 지급 대기 (${open.length}개)</h2>
     ${open.length ? `<p>${openTeam.length ? `<button data-bulk="team">팀 자체 승인 대상 ${openTeam.length}개 단위 한 번에 요청 만들기</button>` : ''}</p>
     <div class="table-scroll" tabindex="0" role="region" aria-label="지급 요청 가능 목록, 가로 스크롤"><table><thead><tr><th>거래처</th><th class="num">합계 ${tag('derived')}</th><th>필요 승인</th><th>확인할 정황</th><th></th></tr></thead><tbody>
     ${open.map((c) => {
       const flags = FLAGS.filter((f) => c.members.includes(f.agency_id)).length;
       const past = CHECKS.filter((x) => x.unit_id === c.unit_id && x.mismatch).length;
-      return `<tr class="${c.required === EXEC ? 'warn' : ''}" data-unit="${esc(c.unit_id)}"><td>${agencyNames(c.members)}${c.members.length > 1 ? ` <span class="muted">(${c.members.length}곳 묶음)</span>` : ''} ${codeNote(c.unit_id)}</td><td class="num">${krw(c.total_krw)}</td>
+      return `<tr class="${c.required === EXEC ? 'warn' : ''}" data-unit="${esc(c.unit_id)}"><td>${agencyNames(c.members)}${c.members.length > 1 ? ` <span class="muted">(관련 거래처 ${c.members.length}곳)</span><details data-key="payout-${esc(c.unit_id)}"><summary>개별 장려금 보기</summary><ul>${c.rows.map((r) => `<li>${agn(r.agency_id)} · 개별 ${krw(won(r.rebate_amount_krw))}</li>`).join('')}</ul></details>` : ''} ${codeNote(c.unit_id)}</td><td class="num">${krw(c.total_krw)}</td>
         <td>${c.required === EXEC ? '<span class="pill warn">영업임원</span>' : '영업지원팀'}</td>
-        <td>${[past && `과거 불일치 ${past}개월`, flags && `입금 계좌 정황 ${flags}건`].filter(Boolean).join(', ') || '-'}</td>
+        <td>${[past && `승인 근거 미확인 ${past}개월(위반 확정 아님)`, flags && `대금 회수 입금 계좌 정황 ${flags}건`].filter(Boolean).join(', ') || '-'}</td>
         <td><button class="ghost" data-create="${esc(c.unit_id)}">요청 만들기</button></td></tr>`;
     }).join('')}</tbody></table></div>` : '<p class="muted">6월 지급 대기 건이 모두 요청에 담겼습니다.</p>'}
-    <h2>요청 내역 (${reqs.length}개) ${tag('mock')}</h2>
+    <h2>요청 내역 (활성 ${stats.reqs.length}개 · 취소 ${reqs.length - stats.reqs.length}개) ${tag('mock')}</h2>
     ${waitTeam.length > 1 ? `<p><button data-bulk-approve="1">팀 승인 대기 요청 ${waitTeam.length}개 한 번에 승인</button></p>` : ''}
     ${approved.length > 1 ? `<p><button data-bulk-handoff="1">승인된 요청 ${approved.length}개 회계팀에 인계</button></p>` : ''}
     ${handed.length > 1 ? `<p><button data-bulk-paid="1">ERP 수신 완료 요청 ${handed.length}개 처리 결과 일괄 기록(모의 회신)</button> <span class="muted">실제 은행 송금 확인이 아닙니다.</span></p>` : ''}
@@ -609,7 +651,7 @@ function payoutView() {
       ${r.status === '회계 인계' || r.erp_receipt ? `<p><b>ERP 수신</b> ${r.erp_receipt ? `완료 · ${esc(r.erp_receipt.at.replace('T', ' ').slice(0, 16))}` : '대기 · 회계팀 수신함에서 확인'} ${tag('mock')}</p>` : ''}
       <div class="title">${agencyNames(r.members)} · ${krw(r.total_krw)}</div>
       <span class="muted">장려금 ${r.rebate_ids.length}건</span> ${codeNote(`요청 ${r.request_id} · ${r.unit_id} · ${r.rebate_ids.join(', ')}`)}
-      ${r.snapshot.deposit_flags.length || r.snapshot.past_mismatch.length ? `<br><span class="pill warn">참고</span> <span class="muted">${[r.snapshot.past_mismatch.length && `과거 승인 불일치 ${r.snapshot.past_mismatch.join(', ')}`, r.snapshot.deposit_flags.length && `입금 계좌 정황 ${r.snapshot.deposit_flags.map((f) => f.deposit_id).join(', ')}`].filter(Boolean).join(' / ')} → <a href="#/cases">소명 요청</a> 검토</span>` : ''}
+      ${r.snapshot.deposit_flags.length || r.snapshot.past_mismatch.length ? `<br><span class="pill warn">참고</span> <span class="muted">${[r.snapshot.past_mismatch.length && `승인 근거 미확인(위반 확정 아님) ${r.snapshot.past_mismatch.join(', ')}`, r.snapshot.deposit_flags.length && `대금 회수 입금 계좌 정황 ${r.snapshot.deposit_flags.length}건 ${codeNote(r.snapshot.deposit_flags.map((f) => f.deposit_id).join(', '))}`].filter(Boolean).join(' / ')} → <a href="#/cases">소명 요청</a> 검토</span>` : ''}
       <details data-key="req-snap-${esc(r.request_id)}"><summary>요청 당시 판단 근거 · ${esc(r.snapshot.taken_at.slice(0, 16).replace('T', ' '))}</summary>
         <dl class="kv"><dt>적용 규칙</dt><dd>${esc(r.snapshot.rule)} ${tag('src')}</dd><dt>가정</dt><dd>${esc(r.snapshot.assumption)} ${tag('assume')}</dd>
         <dt>거래처 정보</dt><dd>${r.snapshot.agencies.map((a) => `${esc(a.agency_id)} ${esc(a.representative_name)} · ${esc(a.address)} · ${esc(a.bank_account_no)}`).join('<br>')}</dd>
@@ -629,7 +671,7 @@ function payoutView() {
 }
 
 function draftView(id) {
-  return `<p><a href="#/agency/${esc(id)}">← ${esc(id)}</a></p><h1>소명 요청 초안 · ${esc(id)}</h1>
+  return `<p><a href="#/agency/${esc(id)}">← ${esc(nameOf(id))}</a></p><h1>소명 요청 초안 · ${esc(nameOf(id))} ${codeNote(id)}</h1>
     <p class="muted">규칙 기반 자동 초안 ${tag('mock')} — 내용을 확인·수정한 뒤 저장하세요. 이 작업공간(서버)에 저장되며 실제로 발송되지 않습니다.</p>
     <label class="sr" for="draft">초안</label><textarea id="draft">${esc(draftLetter(id))}</textarea>
     <p><button id="save-case" data-id="${esc(id)}">소명 요청으로 저장</button> <a class="btn ghost" href="#/agency/${esc(id)}">취소</a></p>`;
@@ -655,13 +697,20 @@ function completionView() {
     <li><b>나만의 확장 1개 이상</b> · 조건부 자동 인계: 승인되면 회계팀에 자동 인계하되, 지급 예정 계좌(등록 정산계좌)가 다른 거래처와 겹치거나 다른 거래처 회수 입금에서 관측됐거나 최근 30일 안에 바뀌었으면 '계좌 확인 대기'로 멈춥니다. 영업지원팀이 계좌 증빙 확인 근거를 건별로 입력해야 인계되고, 인계 뒤 새 정황이 생기면 ERP 수신이 막힙니다. ${tag('assume')}</li>
     <li><b>다른 부서 영향 1개 이상</b> · 최종 승인 뒤 회계팀에 인계하고 ERP 수신함에서 수신합니다.</li>
     <li><b>원본과 가정 구분</b> · 원본·도출·가정·모의 표지를 확인합니다.</li></ol>
+    <details class="policy" data-key="completion-help"><summary>업무 시작·규칙·코파일럿 안내</summary>
+      <p>‘이번 달 할 일’에서 시작하세요. 기준일은 2026-07-01이며, 6월 귀속분 중 지급 대기를 확인합니다. 판매장려금은 판매 실적을 기준으로 지급하는 돈이고, 대금 회수·입금은 물건값을 받은 기록입니다.</p>
+      <p>대표자·주소·정산계좌 중 2개 이상이 일치하면 관련자로 묶습니다. 귀속월 합계 200만 원 이하는 영업지원팀, 초과는 영업임원 승인 대상입니다. 확인 필요는 위반 확정이 아니며, 소명 사유가 인정돼도 관련자 합산과 승인권한은 유지됩니다.</p>
+      <p>정황이 없는 팀 전결 건은 1. 지급 대상 검토 → 3. 승인·회계 전달로 바로 진행합니다. 정황이 있는 건만 2. 확인 필요·소명 요청을 거칩니다. 증빙은 지급 요청에서 접수합니다.</p>
+      <p>서버 확정은 규칙 계산 결과이며 실제 지급 확정이 아닙니다. 코파일럿은 설명·초안만 돕고 승인·반려·지급을 실행하지 않습니다. 저장한 소명 요청서는 실제로 발송되지 않습니다.</p>
+      <p>원본은 제공 자료, 도출은 규칙 계산, 가정은 확인 전 기준, 모의는 시연용 처리입니다. 변경과 요청 기록은 현재 작업공간에만 저장됩니다.</p>
+    </details>
     <h2>테스트 순서</h2><p class="muted">1번은 별도로 진행하고, 2번과 3번은 이어서 같은 작업공간에서 진행합니다.</p>
     <ol class="completion-list"><li><b>1 · 정상 처리</b><p>정상 거래처를 확인하고 <a href="#/payout">지급 요청</a> → 팀 승인 → 회계 인계 → ERP 수신을 진행합니다. 다른 확인 필요 항목이 남아 있으면 전체를 완료로 표시하지 않습니다.</p></li>
     <li><b>2 · 조건 변경</b><p><a href="#/changes">거래처 정보 변경</a>에서 주소 등 한 항목을 기록하고 <a href="#/issues">합산액과 승인권한 재판정</a>을 확인합니다. 기존 요청을 재검토한 뒤 관련자 그룹으로 새 요청을 만듭니다.</p></li>
     <li><b>3 · 정보 부족·반려 (2번에 이어서)</b><p>2번에서 만든 그룹 요청의 이력을 이어갑니다. 증빙 부족을 확인하고 임원 상신·반려 사유 확인 → 보완·재상신 → 최종 승인 → 회계 인계·ERP 수신 순으로 진행합니다.</p></li></ol>
     <p class="note">처음부터 다시 진행하려면 <a href="#/changes">거래처 정보 변경 이력</a>에서 현재 작업공간을 초기화하세요. 원자료는 유지됩니다.</p>`;
 }
-const MENU_OF = { payout: 'agencies', agency: 'agencies' };
+const MENU_OF = { agency: 'agencies', draft: 'issues' };
 function route(samePage = false) {
   const st = workState;
   if (!st) { setConn('wait'); $('#view').innerHTML = '<p class="muted">자료를 불러오는 중…</p>'; return; }
@@ -853,8 +902,6 @@ for (const el of [$('#view'), $('#cp-log'), $('#notice')]) { // 계약 §3: 다�
 setInterval(() => { if (STATE && document.visibilityState === 'visible' && pagePath().split('/')[0] === 'issues' && !busy && !document.querySelector('#view input:focus, #view textarea:focus, #view select:focus')) refresh(); }, 5000);
 addEventListener('hashchange', () => { route(); if (workState) refresh(); });
 document.addEventListener('w07:erp-received', refresh);
-const guide = $('#user-guide');
-let guideOpener;
 // 용어 설명 말풍선: 문서에 하나만 두고 위치를 계산한다(화면 경계 안, 레이아웃을 밀지 않음).
 // PC는 마우스를 올리거나 키보드로 초점을 주면 보이고 벗어나면 닫힌다. 터치는 누르면 보이고 다른 곳을 누르거나 스크롤하면 닫힌다.
 const tipPop = Object.assign(document.createElement('div'), { id: 'tip-pop', className: 'tip-pop', hidden: true });
@@ -909,29 +956,68 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && tipFor) 
 window.addEventListener('scroll', placeTip, true);
 window.addEventListener('resize', placeTip);
 
-$('#open-guide').addEventListener('click', (e) => { guideOpener = e.currentTarget; guide.showModal(); $('#guide-title').focus(); });
-$('#close-guide').addEventListener('click', () => guide.close());
-guide.addEventListener('close', () => guideOpener?.focus());
-// 코파일럿: 화면 오른쪽 아래 버튼으로 여닫는 떠 있는 패널(기본 닫힘).
+// 코파일럿: 화면 크기에 따라 도킹·떠 있는 패널·하단 시트를 사용한다.
 // 닫기는 패널만 숨긴다. 대화(#cp-log)와 업무 작업공간은 그대로 남는다.
 const narrow = matchMedia('(max-width: 899px)');
+const desktop = matchMedia('(min-width: 1200px)');
+const cpHandle = $('#cp-resize');
+let cpPreference = null, cpWidth = 380, cpDrag = null;
+try {
+  cpPreference = localStorage.getItem('w07.cp.open');
+  const saved = Number(localStorage.getItem('w07.cp.width'));
+  if (Number.isFinite(saved) && saved > 0) cpWidth = saved;
+} catch {}
+function sizeCopilot(width = cpWidth, remember = false) {
+  const max = Math.max(320, Math.floor(innerWidth / 2));
+  const actual = document.body.classList.contains('erp-split') ? 320 : Math.min(max, Math.max(320, width));
+  document.documentElement.style.setProperty('--cp-width', `${actual}px`);
+  cpHandle.setAttribute('aria-valuemin', '320');
+  cpHandle.setAttribute('aria-valuemax', String(document.body.classList.contains('erp-split') ? 320 : max));
+  cpHandle.setAttribute('aria-valuenow', String(actual));
+  if (remember) {
+    cpWidth = actual;
+    try { localStorage.setItem('w07.cp.width', String(actual)); } catch {}
+  }
+}
 const cpOpen = () => !document.body.classList.contains('cp-closed');
-function setCopilot(open, focus = false) {
+function setCopilot(open, focus = false, remember = false) {
   document.body.classList.toggle('cp-closed', !open);
   $('#cp-toggle').setAttribute('aria-expanded', String(open));
   $('#cp-toggle').textContent = open ? 'AI 코파일럿 닫기' : 'AI 코파일럿';
   // 좁은 화면은 패널이 화면을 덮으므로 뒤쪽 화면을 비활성(inert)으로 둔다
-  for (const el of document.querySelectorAll('.top, .erp-toolbar, .side, .mainwrap')) el.inert = open && narrow.matches;
+  for (const el of document.querySelectorAll('.top, .erp-toolbar, .mobile-tabs, .side, .mainwrap, #erp-panel')) el.inert = open && narrow.matches;
   if (open) $('#cp-log').scrollTop = $('#cp-log').scrollHeight;
   if (focus) (open ? $('#cp-input') : $('#cp-toggle')).focus();
+  if (remember) {
+    cpPreference = open ? 'on' : 'off';
+    try { localStorage.setItem('w07.cp.open', cpPreference); } catch {}
+  }
 }
-$('#cp-toggle').addEventListener('click', () => setCopilot(!cpOpen(), true));
-$('#cp-close').addEventListener('click', () => setCopilot(false, true));
+$('#cp-toggle').addEventListener('click', () => setCopilot(!cpOpen(), true, true));
+$('#cp-close').addEventListener('click', () => setCopilot(false, true, true));
 narrow.addEventListener('change', () => setCopilot(cpOpen()));
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && cpOpen() && !guide.open) setCopilot(false, true); });
-// 패널 안에서 Tab이 뒤쪽 화면으로 빠져나가지 않게 처음·끝에서 되돌린다
+desktop.addEventListener('change', () => setCopilot(cpPreference === 'on' || (cpPreference !== 'off' && desktop.matches)));
+addEventListener('resize', () => sizeCopilot());
+new MutationObserver(() => sizeCopilot()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+cpHandle.addEventListener('keydown', (e) => {
+  if (!desktop.matches || document.body.classList.contains('erp-split') || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  sizeCopilot(Number(cpHandle.getAttribute('aria-valuenow')) + (e.key === 'ArrowLeft' ? 24 : -24), true);
+});
+cpHandle.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !desktop.matches || document.body.classList.contains('erp-split')) return;
+  e.preventDefault();
+  cpDrag = { id: e.pointerId, x: e.clientX, width: $('#copilot').getBoundingClientRect().width };
+  cpHandle.setPointerCapture(e.pointerId);
+});
+cpHandle.addEventListener('pointermove', (e) => {
+  if (cpDrag?.id === e.pointerId) sizeCopilot(cpDrag.width + cpDrag.x - e.clientX, true);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) cpHandle.addEventListener(type, () => { cpDrag = null; });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && cpOpen()) setCopilot(false, true, true); });
+// 하단 시트에서만 Tab 초점을 패널 안에 유지한다.
 $('#copilot').addEventListener('keydown', (e) => {
-  if (e.key !== 'Tab') return;
+  if (e.key !== 'Tab' || !narrow.matches) return;
   const f = [...$('#copilot').querySelectorAll('a[href], button:not(:disabled), input, [tabindex="0"]')].filter((x) => x.offsetParent !== null);
   const first = f[0], last = f[f.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -939,6 +1025,7 @@ $('#copilot').addEventListener('keydown', (e) => {
 });
 // 좁은 화면에서 답변의 이동 버튼을 누르면 패널을 닫아 바뀐 본문이 보이게 한다
 $('#cp-log').addEventListener('click', (e) => { if (narrow.matches && e.target.closest('a[href^="#/"]')) setCopilot(false); });
-setCopilot(false);
+sizeCopilot();
+setCopilot(cpPreference === 'on' || (cpPreference !== 'off' && desktop.matches));
 route();
 startSession();

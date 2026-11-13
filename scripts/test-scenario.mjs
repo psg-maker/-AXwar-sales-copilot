@@ -1,7 +1,20 @@
 // 실제 업무 작업공간 A → 초기화 → B/C 및 ERP 수신. 로컬 격리 시험 DB 전용.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import * as rules from '../public/rules.js';
 import pg from 'pg';
+
+// DOM 연결 전의 실제 화면 함수로 서버 상태와 표시 문구를 함께 검증한다.
+const ui = vm.createContext({ ...rules });
+vm.runInContext(readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').replace(/^import .*;\r?\n/gm, '').split("document.addEventListener('click'")[0], ui);
+const screens = (state) => {
+  ui.input = state;
+  return vm.runInContext(`STATE = input; D = STATE.source; AG = STATE.agencies; CHECKS = STATE.checks; FLAGS = STATE.flags;
+    G = { groups: STATE.groups, groupOf: new Map(STATE.groups.flatMap(g => g.members.map(id => [id, g]))) };
+    ({ home: home(), payout: payoutView(), agencies: agenciesView(), search: agenciesView('성일상사24'), cases: casesView(), draft: draftLetter('D-024'), draftView: draftView('D-024'), stats: progressStats() })`, ui);
+};
 const DB = process.env.TEST_DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07_scntest';
 const u = new URL(DB);
 if (u.hostname !== '127.0.0.1' || u.port !== '55432' || !/test/i.test(u.pathname)) throw Error('로컬 격리 시험 DB만 허용');
@@ -33,6 +46,88 @@ try {
   const a = (await ok('POST', '/api/session', null, {})).state.session_id;
   const other = (await ok('POST', '/api/session', null, {})).state.session_id;
   const original = await srcHash();
+  // P0: 장려금 40건과 요청 38개를 구분하고 모든 상태에서 중복·누락을 검사한다.
+  const progress = (await ok('POST', '/api/session', null, {})).state.session_id;
+  const checkProgress = async (expected, title) => {
+    const state = await get(progress);
+    const pending = state.checks.filter((c) => c.period_ym === '2026-06').flatMap((c) => c.rows).filter((r) => r.approval_status === '미지급');
+    const ids = pending.map((r) => r.rebate_id);
+    assert.equal(ids.length, 40);
+    assert.equal(new Set(ids).size, 40);
+    const active = state.requests.filter((r) => r.status !== '취소');
+    const contained = active.flatMap((r) => r.rebate_ids);
+    assert.equal(new Set(contained).size, contained.length, '활성 요청 사이 장려금 중복 없음');
+    assert.ok(contained.every((id) => ids.includes(id)), '모든 요청 장려금은 이번 달 미지급 건');
+    const notYet = ids.filter((id) => !contained.includes(id));
+    assert.equal(contained.length + notYet.length, 40, '요청에 담긴 건 + 요청 전 = 미지급 40건');
+    const counts = Object.fromEntries(Object.keys(rules.TRANSITIONS).flatMap((a) => rules.TRANSITIONS[a].from).map((s) => [s, 0]));
+    for (const r of active) counts[r.status] = (counts[r.status] || 0) + 1;
+    assert.equal(Object.values(counts).reduce((s, n) => s + n, 0), active.length);
+    assert.deepEqual([notYet.length, active.length, counts['회계 인계'] || 0, counts['소명 대기'] || 0], expected);
+    const rendered = screens(state);
+    assert.equal(rendered.stats.notYet, notYet.length);
+    assert.equal(rendered.stats.reqs.length, active.length);
+    assert.equal(Object.values(rendered.stats.counts).reduce((s, n) => s + n, 0), active.length, '화면 상태 분류도 모든 활성 요청을 한 번씩 계산');
+    assert.ok(rendered.home.includes(rendered.stats.html) && rendered.payout.includes(rendered.stats.html), '홈·지급 화면 공통 건수');
+    assert.match(rendered.home, title);
+    return { state, ...rendered };
+  };
+  const before = await checkProgress([40, 0, 0, 0], /임원 승인 필요 · 다음: 지급 요청 만들기/);
+  assert.equal((before.agencies.match(/data-unit="G-011"/g) || []).length, 1, '관련자 그룹은 상위 행 하나');
+  assert.match(before.agencies, /<tbody>\s*<tr[^>]*data-unit="G-011"/, '관련자 그룹을 맨 위에 표시');
+  assert.doesNotMatch(before.draft, /\b(D|G|PR|DP|RB|CH|CS)-\d+/, '소명 초안은 내부 코드 대신 상호를 사용');
+  assert.match(before.cases, /성일상사24 소명 요청서 작성해 줘/, '따라 입력할 질문도 상호 사용');
+  assert.doesNotMatch(before.payout, /과거 (?:승인 )?불일치/, '승인 화면도 위반 확정으로 오해할 용어를 사용하지 않음');
+  assert.match(before.draftView, /소명 요청 초안 · 성일상사24/, '코드 숨김 후에도 초안 제목에 거래처 식별 가능');
+  assert.match(before.search, /금강상사11/); assert.match(before.search, /대륙상사37/);
+  assert.match(before.agencies, /관련 거래처 3곳/);
+  assert.match(before.agencies, /6월 합계 <b>3,888,097원/);
+  for (const amount of ['1,373,515원', '1,189,046원', '1,325,536원']) assert.ok(before.search.includes(amount) && before.payout.includes(amount), '그룹 상세·요청 표의 개별 금액');
+  assert.match(before.payout, /개별 장려금/);
+  assert.equal(before.stats.teamRemaining, 37);
+  await ok('POST', '/api/requests', progress, { unit_ids: ['G-011'] });
+  let ps = await checkProgress([37, 1, 0, 1], /소명 증빙 접수 중\(0\/8\)/);
+  const groupRequest = ps.state.requests.find((r) => r.unit_id === 'G-011');
+  await ok('POST', '/api/letters', progress, { agency_id: 'D-024', body: '소명 요청서 저장은 지급 요청 상태를 바꾸지 않음' });
+  ps = await checkProgress([37, 1, 0, 1], /소명 증빙 접수 중\(0\/8\)/);
+  await ok('POST', '/api/requests', progress, { bulk: 'team' });
+  const teamIds = (await get(progress)).requests.filter((r) => r.required === rules.TEAM).map((r) => r.request_id);
+  assert.equal(teamIds.length, 37);
+  await ok('POST', '/api/requests/batch', progress, { action: 'team_approve', request_ids: teamIds });
+  ps = await checkProgress([0, 38, 37, 1], /소명 증빙 접수 중\(0\/8\)/);
+  assert.equal(ps.stats.teamRemaining, 0); assert.equal(ps.stats.teamProcessed, 37);
+  for (const e of groupRequest.evidence) await ok('PATCH', `/api/requests/${groupRequest.request_id}/evidence/${e.id}`, progress, { status: '받음' });
+  await checkProgress([0, 38, 37, 1], /소명 증빙 접수 중\(8\/8\)/);
+  for (const action of ['receive_reply', 'internal_review']) {
+    await goodAct(progress, groupRequest.request_id, action, '증빙 확인');
+    await checkProgress([0, 38, 37, 0], /임원 상신 준비/);
+  }
+  await goodAct(progress, groupRequest.request_id, 'submit_exec');
+  await checkProgress([0, 38, 37, 0], /임원 회신 대기/);
+  await goodAct(progress, groupRequest.request_id, 'exec_reject', '보완 필요');
+  await checkProgress([0, 38, 37, 0], /반려 · 보완 필요/);
+  await goodAct(progress, groupRequest.request_id, 'request_more', '추가 증빙');
+  await checkProgress([0, 38, 37, 1], /소명 증빙 접수 중/);
+  await goodAct(progress, groupRequest.request_id, 'receive_reply', '보완 접수');
+  await goodAct(progress, groupRequest.request_id, 'submit_exec');
+  await goodAct(progress, groupRequest.request_id, 'exec_approve');
+  ps = await checkProgress([0, 38, 37, 0], /계좌 확인 대기/);
+  assert.ok(ps.state.requests.find((r) => r.request_id === groupRequest.request_id).handoff_hold.length);
+  assert.doesNotMatch(ps.home, /임원 승인 필요/);
+  await goodAct(progress, groupRequest.request_id, 'handoff', '통장 사본으로 공유 계좌 확인');
+  ps = await checkProgress([0, 38, 38, 0], /처리됨\(회계 전달\)/);
+  assert.doesNotMatch(ps.home, /임원 승인 필요/);
+  assert.doesNotMatch(ps.home.split('<h2>먼저 처리할 일</h2>')[1].split('<h2>처리된 일</h2>')[0], /임원 회신 대기|계좌 확인 대기/);
+  await ok('POST', `/api/requests/${groupRequest.request_id}/post-review`, progress, { note: '과거 승인 경위 확인' });
+  await ok('POST', `/api/accounting/inbox/${groupRequest.request_id}/receive`, progress, {});
+  ps = await checkProgress([0, 38, 38, 0], /처리됨\(회계 전달\)/);
+  assert.equal(ps.state.requests.find((r) => r.request_id === groupRequest.request_id).erp_receipt.status, '수신 완료');
+  // 취소 요청은 집계·홈 상태에서 제외한다.
+  await ok('POST', '/api/reset', progress, {});
+  await ok('POST', '/api/requests', progress, { unit_ids: ['G-011'] });
+  await ok('POST', '/api/changes', progress, { agency_id: 'D-011', field: 'representative_name', new_value: '박상현(정정)', effective_date: '2026-01-01', changed_by: '영업지원팀', reason: '취소 요청 제외 시험' });
+  await goodAct(progress, 'PR-001', 'withdraw', '새 요청으로 작성');
+  await checkProgress([40, 0, 0, 0], /팀 승인 대상: 남은 40건/);
   assert.equal((await call('POST', '/api/demo-session', a, { scenario: 'A' })).status, 404);
   assert.equal((await call('POST', '/api/demo', a, { action: 'create' })).status, 404);
   assert.equal(Object.hasOwn(await get(a), 'demo'), false, '시연 상태를 응답하지 않음');
@@ -224,5 +319,5 @@ try {
   assert.deepEqual([reset2.changes.length, reset2.requests.length], [0, 0]);
   assert.deepEqual(reset2.agencies, base0.agencies, '거래처 정보도 원본 그대로');
   assert.equal(await srcHash(), original, '원자료 표 불변');
-  console.log('test-scenario: 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 원자료 불변 OK');
+  console.log('test-scenario: P0 그룹 표시·홈 상태·40건/38개 정합성, 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 조건부 자동 인계, 원자료 불변 OK');
 } finally { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } }
