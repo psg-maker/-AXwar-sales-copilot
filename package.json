@@ -14,7 +14,6 @@
     "test:sample": "node scripts/test-sample.mjs",
     "test:claims": "node scripts/test-claims.mjs",
     "test:anomaly": "node scripts/test-anomaly.mjs",
-    "test:demo": "node scripts/test-demo.mjs",
     "test:scenario": "node scripts/test-scenario.mjs",
     "test:nlu": "node scripts/test-nlu.mjs"
   },

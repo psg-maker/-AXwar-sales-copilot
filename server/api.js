@@ -3,7 +3,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { send, readJson, HttpError } from './http.js';
 import { query, tx } from './db.js';
 import * as W from './workflow.js';
-import * as Demo from './demo.js';
 import { buildFacts, ruleText, buildCatalog, composePlan, scopeProblem, parseScope } from '../public/explain.js';
 import { understand, withNames } from '../public/understand.js';
 import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
@@ -219,15 +218,6 @@ export async function handleApi(req, res, pathname) {
         fallback_reason: source === 'rules' && useLlm ? (validation && !validation.ok ? 'AI 설명이 서버 사실 검증을 통과하지 못해 규칙 기반 답변을 표시합니다.' : 'AI 설명을 불러오지 못해 규칙 기반 답변을 표시합니다.') : facts.limited ? '오늘 AI 설명 사용 한도에 도달해 규칙 기반 답변을 표시합니다.' : null,
         number_warning: warn.length ? `서버 사실과 확인되지 않는 값이 있습니다: ${warn.map((w) => `${w.type} ${w.text}`).join(', ')}` : null,
         unknown_numbers: warn, usage, model, error_kind: error ? (error === 'timeout' ? 'timeout' : 'llm_error') : null,
-      });
-    }
-
-    if (m === 'POST' && pathname === '/api/demo') { // 시연 비콘·타 부서 확인 요청(이 세션의 시연 표만 바꿈)
-      const body = await readJson(req);
-      allowOnly(body, ['action', 'dup_key', 'id', 'step', 'note']);
-      if (typeof body.action !== 'string') throw new HttpError(400, 'BAD_INPUT', 'action이 필요합니다.');
-      return await write(req, res, sid, body, async (c) => {
-        return Demo.act(c, sid, body);
       });
     }
 

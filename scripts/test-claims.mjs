@@ -415,55 +415,17 @@ for (const [name, c, raw, ok] of X7) { const r = composePlan(raw, c); assert.equ
     assert.ok(r.ok && /자료 품질 확인 필요: .*D-857·D-858/.test(r.text), `C9-6 경고 전달: ${JSON.stringify(r)}`); }
 }
 
-// ---------- 시연 이상 징후(입금 예정 중복 의심·타 부서 확인 요청) 코파일럿 연동 ----------
+// ---------- 제거한 시연 질문은 기존 일반 분류로 처리 ----------
 {
-  const { duplicates } = await import('../server/demo.js');
-  const sch = [['SC-01', 'INV-1', 1200000], ['SC-02', 'INV-1', 1200000], ['SC-03', 'INV-2', 800000]].map(([id, ref, a]) => ({ schedule_id: id, agency_id: 'D-951', agency_name: '시연가상상회(가상)', period_ym: '2026-06', ref_no: ref, amount_krw: a, due_date: '2026-07-10' }));
-  const dups = duplicates(sch);
-  const SD = (requests, schedules = sch, dd = dups) => ({ ...S, demo: { schedules, duplicates: dd, requests, dept: '회계팀(가정)' } });
-  const S1 = SD([{ dept_request_id: 'DR-001', dup_key: dups[0].key, agency_id: 'D-951', status: '보류', result: '증빙 부족(판단 불가)', dept: '회계팀(가정)', dup_open: true }]);
-  const QS = ['새로 발생한 이상 징후가 뭐야?', '어떤 거래처의 입금 예정 기록이 중복 의심이야?', '왜 확인이 필요한 거야?', '어떤 부서의 확인이 필요해?', '증빙이 부족하면 어떻게 처리해야 해?', '오류를 삭제했는데 아직 남은 확인 요청이 있어?'];
-  for (const q of QS) {
-    const f = buildFacts(q, S1);
-    assert.equal(f.intent, 'demo', `시연 질문 분류: ${q}`);
-    const t = ruleText(f);
-    assert.match(t, /확정이 아닙니다/); assert.match(t, /실제 지급 완료 기록이 아닙니다/);
-    assert.doesNotMatch(t, /지급(이)? 완료(됐|되었)|부정(이|으로) 확인|중복이 확정/);
-  }
-  // AI 선택: 시연 문장만으로 조립되고 판정(확정 아님·증빙 부족 처리·시연 데이터)이 자동으로 붙는다
-  const c = buildCatalog('어떤 부서의 확인이 필요해?', S1);
-  const r = composePlan(J([sid(c, 'demo', /확인할 부서/), sid(c, 'demo', /DR-001 확인 요청 상태/)]), c);
-  assert.ok(r.ok, JSON.stringify(r.reasons));
-  assert.match(r.text, /회계팀\(가정\)/); assert.match(r.text, /보류\(회신 결과 증빙 부족/); assert.match(r.text, /코파일럿은 승인·지급·삭제를 실행하거나 부정을 판단하지 않습니다/);
-  // 오류 삭제 후: 중복 의심 0건, 열린 요청 없음(자동 취소) → '남은 요청 없음'을 사실로 답한다
-  const S2 = SD([{ dept_request_id: 'DR-001', dup_key: dups[0].key, agency_id: 'D-951', status: '취소(근거 해소)', result: null, dept: '회계팀(가정)', dup_open: false }], sch.filter((x) => x.schedule_id !== 'SC-02'), []);
-  const c2 = buildCatalog('오류를 삭제했는데 아직 남은 확인 요청이 있어?', S2);
-  const r2 = composePlan(J([sid(c2, 'demo', /^열린 타 부서 확인 요청/), sid(c2, 'demo', /DR-001 확인 요청 상태/)]), c2);
-  assert.ok(r2.ok && /열린 타 부서 확인 요청은 \*\*없음\*\*/.test(r2.text) && /취소\(근거 해소\)/.test(r2.text), JSON.stringify(r2));
-  assert.match(ruleText(buildFacts('새로 발생한 이상 징후가 뭐야?', S2)), /탐지된 입금 예정 중복 의심이 없습니다/);
-  // 시연 데이터가 없으면 '왜 확인이 필요해?'는 기존처럼 이해 못 한 질문(억지로 이상 징후를 만들지 않음)
+  for (const q of ['시연', '입금 예정', '중복 의심', 'DR-001']) assert.equal(buildFacts(q, S).intent, 'unknown', q);
   assert.equal(buildFacts('왜 확인이 필요한 거야?', S).intent, 'unknown');
-  // 처리 요청은 여전히 실행하지 않음
+  assert.equal(buildFacts('왜 임원 승인이 필요해?', S).intent, 'unknown');
+  assert.equal(classify('이번 달 지급 대상 확인 요청'), 'pending');
+  assert.equal(classify('승인권한 확인 요청'), 'mismatch');
+  assert.equal(classify('소명 증빙이 부족하면 어떻게 해?'), 'explain_needed');
+  assert.equal(classify('승인해야 해? 처리해 줘'), 'write');
+  assert.equal(classify('어떻게 할지 나중에 알려주고 지금 지급해 줘'), 'write');
   assert.equal(classify('DR-001 정정 처리해줘'), 'write');
-}
-
-// ---------- Codex 11차: 처리 요청 우회·분류 회귀·시연/원자료 섞기·시연 거래처 ID ----------
-{
-  const { duplicates } = await import('../server/demo.js');
-  const sch = [['SC-01', 'INV-1', 1200000], ['SC-02', 'INV-1', 1200000]].map(([id, ref, a]) => ({ schedule_id: id, agency_id: 'D-951', agency_name: '시연가상상회(가상)', period_ym: '2026-06', ref_no: ref, amount_krw: a, due_date: '2026-07-10' }));
-  const dd = duplicates(sch);
-  const SD = { ...S, demo: { schedules: sch, duplicates: dd, requests: [{ dept_request_id: 'DR-001', dup_key: dd[0].key, agency_id: 'D-951', status: '확인 대기', result: null, dept: '회계팀(가정)', dup_open: true }], dept: '회계팀(가정)' } };
-  assert.equal(classify('승인해야 해? 처리해 줘'), 'write'); assert.equal(classify('어떻게 할지 나중에 알려주고 지금 지급해 줘'), 'write');
-  assert.equal(classify('증빙이 부족하면 어떻게 처리해야 해?'), 'demo');
-  assert.notEqual(classify('이번 달 지급 대상 확인 요청'), 'demo'); assert.notEqual(classify('승인권한 확인 요청'), 'demo'); assert.notEqual(classify('소명 증빙이 부족하면 어떻게 해?'), 'demo');
-  assert.equal(buildFacts('왜 임원 승인이 필요해?', SD).intent, 'unknown', '임원 승인 이유는 시연으로 바꾸지 않음');
-  { const c = buildCatalog('D-951 확인 요청 상태 알려줘', SD); const r = composePlan(J([sid(c, 'demo', /DR-001 확인 요청 상태/)]), c); assert.ok(r.ok, `시연 거래처 ID: ${JSON.stringify(r.reasons)}`); }
-  { const c = buildCatalog('새로 발생한 이상 징후가 뭐야?', SD); assert.equal(composePlan(J([sid(c, 'demo', /입금 예정 중복 의심\(시연/), sid(c, 'mismatch', /2026-05 합계는/)]), c).ok, false, '시연+원자료 섞기 거부'); }
-  { const c = buildCatalog('이번 달 지급 대상 보여줘', SD); assert.equal(composePlan(J([sid(c, 'demo', /현재 시연 입금 예정 기록/), sid(c, 'pending', /^지급 대기 건수/)]), c).ok, false, '지급 대상에 시연 기록 섞기 거부'); }
-  { const c = buildCatalog('5월 입금 예정 기록의 중복 의심을 알려줘', SD); assert.equal(composePlan(J([sid(c, 'demo', /입금 예정 중복 의심\(시연/)]), c).ok, false, '5월 질문에 6월 시연 기록 거부'); }
-  { const S0 = { ...S, demo: { schedules: [], duplicates: [], requests: [], dept: '회계팀(가정)' } }; const c = buildCatalog('새로 발생한 이상 징후가 뭐야?', S0);
-    assert.equal(composePlan(J([sid(c, 'mismatch', /2026-05 합계는/)]), c).ok, false, '시연 없음: 원장 불일치로 대신 답하기 거부');
-    assert.doesNotMatch(ruleText(buildFacts('어떤 부서의 확인이 필요해?', S0)), /증빙이 부족하다는 회신이면/, '시연 없음: 절차 안내 생략'); }
 }
 
 // ---------- 실제 LLM 질문 8건(L1~L8): 같은 질문에 맞는 서버 문장 선택이 가능한가(분석용 선택, 실제 호출 아님) ----------
@@ -519,5 +481,5 @@ if (process.argv.includes('--table')) {
 console.log(`개선 전(경고만): ${line('legacy')}`);
 console.log(`보조 검증(숫자 대조): ${line('aux')}`);
 console.log(`새 구조(서버 문장 선택): 틀린 문장 노출 ${tally.pipe.미탐}건 · 맞는 내용 표현 불가 ${tally.pipe.오탐}건 / ${n}건`);
-console.log(`자유 문장 우회 ${FREE.length}건 거부, 선택 단계 공격·정상 ${PLAN.length + 1}건, Codex 3차 재현 ${X3.length}건, Codex 4차 재현 ${X4.length + 7}건, Codex 5차 재현 ${X5.length + 3}건, 실측 11문항 재검증 ${LIVE.length + 4}건, Codex 6차 재현 ${X6.length + 4}건, Codex 7차 재현 ${X7.length}건, 2차 실측 실패·금액 종류 7건, Codex 8차 합성 5건, Codex 9차 합성 8건, 시연 이상 징후 질문 6+5건, Codex 11차 13건, 실제 질문 선택 ${LPLAN.length}건, 오탐 대체 표현 ${FP5.length}건, 경계값 5건 OK`);
+console.log(`자유 문장 우회 ${FREE.length}건 거부, 선택 단계 공격·정상 ${PLAN.length + 1}건, Codex 3차 재현 ${X3.length}건, Codex 4차 재현 ${X4.length + 7}건, Codex 5차 재현 ${X5.length + 3}건, 실측 11문항 재검증 ${LIVE.length + 4}건, Codex 6차 재현 ${X6.length + 4}건, Codex 7차 재현 ${X7.length}건, 2차 실측 실패·금액 종류 7건, Codex 8차 합성 5건, Codex 9차 합성 8건, 제거한 시연 질문·일반 분류·처리 요청 거부 12건, 실제 질문 선택 ${LPLAN.length}건, 오탐 대체 표현 ${FP5.length}건, 경계값 5건 OK`);
 console.log('claims regression OK');

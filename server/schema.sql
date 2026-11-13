@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS ai_logs (
 ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS input_tokens integer;
 ALTER TABLE ai_logs ADD COLUMN IF NOT EXISTS output_tokens integer;
 
--- 시연 전용(세션별 격리): 입금 예정 기록(원자료 회수 입금과 다른 모델)과 타 부서 확인 요청. 원자료 표와 무관하게 이 세션 행만 만들고 지운다.
+-- 구 시연 표, 코드에서 더 쓰지 않음 — 기존 DB 호환과 과거 기록 초기화를 위해 유지.
 CREATE TABLE IF NOT EXISTS demo_schedules (
   session_id uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
   schedule_id text NOT NULL,

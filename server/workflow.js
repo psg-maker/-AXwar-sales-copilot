@@ -2,11 +2,10 @@
 // 모든 쓰기는 tx 안에서 세션 행 잠금 → (요청 행 잠금) → 재계산 → 저장 순서로 실행한다.
 import {
   relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC, transition, initialStatus,
-  applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, CAUSES, postReview, POST_HANDOFF, TRANSITIONS,
+  applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, CAUSES, postReview, POST_HANDOFF, TRANSITIONS, payeeWarnings,
 } from '../public/rules.js';
 import { allowedActions, blockedReasons } from '../public/actions.js';
 import { loadSource } from './db.js';
-import * as Demo from './demo.js';
 import { HttpError } from './http.js';
 
 export const AS_OF = '2026-07-01';
@@ -29,8 +28,7 @@ export async function compute(c, sid) {
   const G = relatedGroups(agencies);
   const checks = monthlyChecks(agencies, src.rebates);
   const flags = depositFlags(agencies, src.deposits);
-  const demo = await Demo.load(c, sid); // 시연 전용(세션별)
-  return { src, changes, requests, letters, agencies, G, checks, flags, demo };
+  return { src, changes, requests, letters, agencies, G, checks, flags };
 }
 
 // 화면에 보내는 원본 필드(화면이 쓰는 것만). 전체 원본 행·파일은 API로 내보내지 않는다.
@@ -38,6 +36,16 @@ const AGENCY_FIELDS = ['agency_id', 'agency_name', 'representative_name', 'busin
 const REBATE_FIELDS = ['rebate_id', 'agency_id', 'period_ym', 'sales_performance_krw', 'rebate_amount_krw', 'approval_status', 'approver'];
 const DEPOSIT_FIELDS = ['deposit_id', 'agency_id', 'deposit_date', 'amount_krw', 'bank_account_no'];
 const pick = (row, keys) => Object.fromEntries(keys.map((k) => [k, row[k]]));
+
+// 확장(가정, 사용자 결정 2026-11-13): 수취계좌 대사 경고나 최근 30일 내 정산계좌 변경이 있으면 승인 후 자동 인계를 멈추고
+// 회계 확인 대기(승인 상태 유지)로 둔다. 담당자가 확인 내용을 입력해야 수동 인계할 수 있다.
+export const HOLD_DAYS = 30;
+const payeesOf = (r) => r.snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: r.snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
+export function handoffHolds(s, r) {
+  const recent = s.changes.filter((c) => c.field === 'bank_account_no' && r.members.includes(c.agency_id) && c.effective_date <= AS_OF && (Date.parse(AS_OF) - Date.parse(c.effective_date)) / 864e5 <= HOLD_DAYS)
+    .map((c) => `${c.agency_id}: 정산계좌 변경(적용일 ${c.effective_date}, 기준일 전 ${HOLD_DAYS}일 이내)`);
+  return [...payeeWarnings(payeesOf(r), s.agencies, s.src.deposits), ...recent];
+}
 
 // 화면에 보낼 상태. 판정·가능 행동은 서버 계산값이다.
 export function publicState(s, sid) {
@@ -60,9 +68,10 @@ export function publicState(s, sid) {
     letters: s.letters,
     requests: s.requests.map((r) => {
       const stale = ACTIVE(r) ? staleReason(r, s.checks) : '';
-      return { ...r, stale_reason: stale, allowed_actions: allowedActions(r).filter((a) => a.action !== 'mock_paid' || (r.erp_receipt && !stale)), blocked_reasons: blockedReasons(r) };
+      const hold = r.status === '승인' ? handoffHolds(s, r) : [];
+      const allowed = allowedActions(r).filter((a) => a.action !== 'mock_paid' || (r.erp_receipt && !stale)).map((a) => (a.action === 'handoff' && hold.length ? { ...a, note_required: '수취계좌 확인 내용' } : a));
+      return { ...r, stale_reason: stale, handoff_hold: hold, allowed_actions: allowed, blocked_reasons: blockedReasons(r) };
     }),
-    demo: { ...s.demo, dept: Demo.DEPT },
     review_items: reviewItems(s),
     accounting: accountingView(s.requests),
   };
@@ -229,22 +238,33 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
     }
   }
   if (action === 'mock_paid' && !req.erp_receipt) throw new HttpError(409, 'RULE_BLOCKED', 'ERP 수신 완료 후 처리 결과를 기록하세요.');
+  const approve = ['team_approve', 'exec_approve'].includes(action);
+  const holds = approve || (action === 'handoff' && req.status === '승인') ? handoffHolds(s, req) : [];
+  if (action === 'handoff' && holds.length) {
+    if (!note.trim()) throw new HttpError(409, 'RULE_BLOCKED', `회계 확인 대기 요청입니다. 수취계좌 확인 내용을 입력해야 인계할 수 있습니다(${holds.join('; ')}).`, { request_id: requestId });
+    note = `회계 확인 후 인계: ${note.trim()} · 수취계좌 = 요청 당시 등록계좌`;
+  }
   if (action === 'handoff' && !note) note = '회계팀 지급 준비 업무 생성(모의) · 수취계좌 = 요청 당시 등록계좌';
   if (action === 'mock_paid' && !note) note = '회계팀 모의 회신 · 실제 은행 송금 확인 아님';
   let next;
   try { next = transition(req, action, { at: new Date().toISOString(), note }); } catch (e) {
     throw new HttpError(409, 'RULE_BLOCKED', e.message, { request_id: requestId });
   }
-  if (action === 'handoff') {
-    next.payees = next.snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: next.snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
+  // 최종 승인과 같은 트랜잭션에서 rules.js의 handoff 전이를 이어서 실행(회계팀 자동 인계, 사용자 결정 2026-11-13). 재처리 후 승인은 수동 인계.
+  const auto = approve && !holds.length;
+  if (approve && holds.length) next.history.at(-1).note = [next.history.at(-1).note, `회계 확인 대기(자동 인계 보류): ${holds.join('; ')}`].filter(Boolean).join(' / ');
+  if (auto) {
+    await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+    next = transition(next, 'handoff', { at: new Date().toISOString(), note: '최종 승인과 함께 회계팀 자동 인계(모의) · 수취계좌 = 요청 당시 등록계좌' });
   }
+  if (action === 'handoff' || auto) next.payees = payeesOf(next);
   if (action === 'internal_review' && cause) {
     if (!CAUSES.includes(cause)) throw new HttpError(400, 'BAD_INPUT', '원인 판단 값이 올바르지 않습니다.');
     next.cause = { value: cause, note, at: new Date().toISOString() };
   }
   if (action === 'withdraw') await c.query('UPDATE request_rebates SET active = false WHERE session_id = $1 AND request_id = $2', [sid, requestId]);
   await saveReq(c, sid, next);
-  await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+  await event(c, sid, requestId, auto ? 'handoff' : action, auto ? '승인' : req.status, next.status, next.history.at(-1).note);
   if (!POST_HANDOFF.includes(next.status) && TRANSITIONS.flag_recheck.from.includes(next.status)) {
     const why = staleReason(next, s.checks);
     if (why) {
@@ -373,6 +393,7 @@ export async function saveLetter(c, sid, agencyId, body) {
 }
 
 export async function resetSession(c, sid) {
+  // 구 시연 표, 코드에서 더 쓰지 않음 — 과거 기록 초기화만 유지.
   for (const t of ['request_events', 'request_rebates', 'payout_requests', 'master_changes', 'letters', 'idempotency_keys', 'dept_requests', 'demo_schedules']) {
     await c.query(`DELETE FROM ${t} WHERE session_id = $1`, [sid]);
   }

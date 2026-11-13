@@ -67,7 +67,6 @@ export function classify(q) {
   if (/소명.*(요청서|작성|초안)|요청서/.test(q)) return 'draft';
   // 인계 상태 조회('회계팀에 넘어갔어?', 'G-011 인계됐어?'). '인계해 줘'는 위에서 처리 요청으로 걸린다.
   if (/회계\s*(팀|쪽)?\s*(에|으로|로)?\s*(넘어|넘겼|넘긴|갔|인계|수신)|인계\s*(됐|되었|된|됨|상태|여부|했|한|완료)|인계\s*(는|가)?\s*(됐|되었|안\s*됐)/.test(q)) return 'handoff';
-  if (/시연|새로\s*(발생|생긴)|중복\s*의심|입금\s*예정|DR-\d+/.test(q) || (/남은\s*확인\s*요청|어떤\s*부서|부서의?\s*확인|증빙이?\s*부족하면/.test(q) && !/지급\s*대상|승인권한|소명|임원|관련/.test(q))) return 'demo'; // 시연 문맥에만
   if (isFilterQ(q)) return 'filter';
   if (/소명|정리|부족|증빙/.test(q)) return 'explain_needed';
   if (/왜|이유|임원/.test(q)) return 'why';
@@ -232,7 +231,7 @@ export function buildFacts(q, S, ctx = {}) {
     out.sources.push(REBATE_SRC, POLICY, '정황이며 부정 확정 아님');
     out.links.push({ href: '#/issues', label: '확인 필요 화면' });
   } else if (intent === 'why') {
-    if (!agency) { if (S.demo?.duplicates?.length && !/임원|승인/.test(q)) return buildFacts(q, S, { ...ctx, intent: 'demo' }); out.intent = 'unknown'; return out; } // 대상 없는 '왜 확인이 필요해?'는 시연 이상 징후가 있으면 그것을 설명
+    if (!agency) { out.intent = 'unknown'; return out; }
     const g = groupOf.get(id);
     const unit = g ? g.group_id : id;
     const c = S.checks.find((x) => x.unit_id === unit && x.period_ym === month);
@@ -273,28 +272,6 @@ export function buildFacts(q, S, ctx = {}) {
     verdict('사유가 확인되어도 관련자 합산과 승인권자 기준은 그대로 적용됩니다. 소명 요청은 사실 확인 절차이며 부정을 판단한 것이 아닙니다.');
     out.sources.push(REBATE_SRC, DEPOSIT_SRC, '결정 Q2: 정황별 필수 증빙(W07_DECISIONS.md)');
     out.links.push({ href: '#/issues', label: '확인 필요' });
-  } else if (intent === 'demo') {
-    // 시연 전용(세션별) 입금 예정 중복 의심과 타 부서 확인 요청. 원자료 회수 입금·실제 지급과 무관하다.
-    const dm = S.demo || { schedules: [], duplicates: [], requests: [] };
-    const dept = S.demo?.dept || '회계팀(가정)';
-    out.target = '시연 데이터';
-    fact('현재 시연 입금 예정 기록', `${dm.schedules.length}건`, 'mock', { type: 'count', num: dm.schedules.length });
-    fact('현재 시연 중복 의심', `${dm.duplicates.length}건`, 'mock', { type: 'count', num: dm.duplicates.length });
-    for (const d of dm.duplicates) {
-      const subj = [d.agency_id];
-      fact(`${d.agency_id} ${d.agency_name} 입금 예정 중복 의심(시연 데이터)`, d.reason, 'mock', { type: 'text', subject: subj, period: d.period_ym });
-      fact(`${d.agency_id} 중복 의심 기록`, `${d.schedule_ids.join('·')} (귀속 ${d.period_ym}, 예정일 ${d.due_dates.join('·')}, 금액 ${d.amounts.map(fmt.krw).join('·')})`, 'mock', { type: 'text', subject: subj, period: d.period_ym });
-      fact(`${d.agency_id} 확인이 필요한 이유`, '같은 거래를 두 번 등록했으면 같은 장려금·대금이 두 번 처리될 수 있어, 송장·정산서로 이중 등록 여부를 확인해야 합니다', 'assume', { type: 'text', subject: subj });
-      fact(`${d.agency_id} 확인할 부서`, `${dept} — 송장·정산서 사본과 이중 등록 여부 확인`, 'assume', { type: 'text', subject: subj });
-    }
-    const open = dm.requests.filter((r) => !['정정 완료', '반려', '종결(정상 확인)', '취소(근거 해소)'].includes(r.status));
-    fact('열린 타 부서 확인 요청', open.length ? open.map((r) => r.dept_request_id).join('·') : '없음', 'mock', { type: 'text' });
-    for (const r of dm.requests) fact(`${r.dept_request_id} 확인 요청 상태`, `${r.status}${r.result ? `(회신 결과 ${r.result})` : ''} · 담당 ${r.dept} · 근거 중복 ${r.dup_open ? '남아 있음' : '해소됨'}`, 'mock', { type: 'text', subject: [r.agency_id] });
-    if (dm.duplicates.length || open.length) verdict(`시연 데이터의 중복 의심은 확정이 아닙니다. ${dept} 확인 회신을 받은 뒤 영업지원팀 담당자가 정정·반려·정상 종결을 결정하며, 코파일럿은 승인·지급·삭제를 실행하거나 부정을 판단하지 않습니다.`);
-    if (dm.duplicates.length || open.length) verdict('증빙이 부족하다는 회신이면 확인을 보류하고 송장·정산서 사본을 다시 요청합니다. 새 회신을 받은 뒤 담당자가 정정 또는 반려합니다.');
-    verdict('시연 데이터는 이 작업공간에만 있는 가상 입금 예정 기록으로, 원자료의 회수 입금이나 실제 지급 완료 기록이 아닙니다.');
-    out.sources.push('시연 전용 표 demo_schedules·dept_requests(세션별)', `가정: 확인 부서 ${dept}(W07 교육용 가정 '승인 후 회계가 지급·대사')`);
-    out.links.push({ href: '#/issues', label: '확인 필요 화면(시연용 제어)' });
   } else if (intent === 'history') {
     // 월별 산정·신청 실적(장려금 원장의 귀속월 행). 실제 지급 완료는 지급 확정 자료가 없어 만들지 않는다.
     const sc = ctx.scope || parseScope(q, S, ctx);
@@ -388,7 +365,6 @@ export function ruleText(f) {
     case 'filter': return [`${f.target}인 거래처·그룹은 ${v('조건에 맞는 거래처·그룹 수')}입니다.`, ...verdicts].join('\n\n');
     case 'mismatch': return [`승인권한 불일치 의심은 ${v('승인권한 불일치 의심')}입니다.`, ...verdicts].join('\n\n');
     case 'why': return [v('관련자 그룹')?.startsWith('없음') ? '관련자 그룹이 없어 단독으로 판단합니다.' : `${f.target}는 관련자 그룹 ${v('관련자 그룹')}에 속합니다.`, ...verdicts].join('\n\n');
-    case 'demo': return [f.facts.some((x) => / 입금 예정 중복 의심/.test(x.label)) ? `시연 데이터에서 입금 예정 중복 의심은 ${v('현재 시연 중복 의심')}입니다. 확인할 부서는 ${(f.facts.find((x) => / 확인할 부서$/.test(x.label))?.value || '').split(' — ')[0]}이고, 열린 확인 요청은 ${v('열린 타 부서 확인 요청')}입니다.` : '현재 시연 데이터에서 탐지된 입금 예정 중복 의심이 없습니다.', ...verdicts].join('\n\n');
     case 'explain_needed': return ['소명이 필요한 부분은 사실 표의 승인 기록 불일치와 입금 계좌 정황입니다. 공유 사유를 확인할 증빙을 요청하세요.', ...verdicts].join('\n\n');
     // 전용 문구가 없는 주제(월별 실적 등)는 서버 사실 문장을 그대로 나열한다(숫자는 사실 표의 값)
     default: if (f.facts.length) return f.facts.filter((x) => x.kind !== 'verdict').slice(0, 8).map((x) => factSentence(x)).concat(verdicts).join('\n\n');
@@ -400,7 +376,7 @@ export function ruleText(f) {
 // AI는 자유 문장을 쓰지 않는다. 서버가 사실마다 완성 문장(S#)과 다음 행동(A#)을 만들고,
 // AI는 질문에 맞는 문장 번호·순서·행동만 고른다. 서버가 대상·기간·판정 포함을 검사한 뒤 조립한다.
 const ID_ANY = /\b(?:AR-D|PR|DP|RB|CH|CS|TR|TD|D|T|G)-\d+(?:-\d+)*\b/g;
-const TOPICS = { handoff: '회계 인계 상태', demo: '시연 이상 징후·확인 요청', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교', filter: '금액 조건 조회' };
+const TOPICS = { handoff: '회계 인계 상태', pending: '이번 달 지급 대상', why: '거래처 승인권자 근거', related: '관련자 그룹', mismatch: '승인권한 불일치', explain_needed: '소명·증빙', history: '월별 산정 실적·비교', filter: '금액 조건 조회' };
 export const NOTICES = {
   N1: '질문하신 내용 중 일부(예: 지난달 비교, 미래 예측)는 제공된 자료에 없어 답하지 않았습니다.',
   N2: '이 내용은 확인이 필요한 정황이며, 부정으로 확정된 것은 아닙니다.',
@@ -440,7 +416,7 @@ export function parseScope(q, S, ctx = {}) {
   // 화면 거래처는 암묵적 대상이다. 단 금액 조건 조회('150만 원 이하 거래처')는 전체 질문이므로 '이 거래처·여기'라고 할 때만 화면 거래처로 좁힌다.
   const page = ctx.agency_id && (!isFilterQ(q) || PAGE_REF.test(q)) ? [ctx.agency_id.toUpperCase()] : [];
   const named = [...new Set([...(q.toUpperCase().match(/\b[DTG]-\d{3}\b/g) || []), ...page])].filter((i) => !excluded.includes(i));
-  const unknown = named.filter((i) => (i.startsWith('G-') ? !S.groups.some((g) => g.group_id === i) : !S.agencies.some((a) => a.agency_id === i) && !S.demo?.schedules?.some((x) => x.agency_id === i))); // 시연 거래처는 시연 표에만 있다
+  const unknown = named.filter((i) => (i.startsWith('G-') ? !S.groups.some((g) => g.group_id === i) : !S.agencies.some((a) => a.agency_id === i)));
   // 대상 집합: 이름이 나온 거래처와 그 관련자 그룹 전체(그룹 ID면 그 구성원). 대표자 이름이면 그 대표자의 거래처와 그룹.
   const scope = new Set();
   const persons = [...new Set(S.agencies.filter((a) => a.representative_name && q.includes(a.representative_name)).map((a) => a.representative_name))];
@@ -642,9 +618,6 @@ export function composePlan(raw, cat) {
   const solos = factSel.filter((s) => s.fact.meta?.subject?.length === 1 && /^[DT]-/.test(s.fact.meta.subject[0]));
   if (agencyNamed.length && solos.length && !solos.some((s) => agencyNamed.includes(s.fact.meta.subject[0]))) reasons.push('질문한 거래처가 아닌 다른 거래처의 단독 금액만 고름');
   for (const s of sel) for (const w of outOfScope(cat, s)) reasons.push(`${s.id}: ${w}`);
-  const demoSel = factSel.filter((s) => s.topic === 'demo');
-  if (demoSel.length && demoSel.length < factSel.length) reasons.push('시연 데이터 사실과 원자료 사실을 한 답에 섞을 수 없음');
-  if (cat.asked_topic === 'demo' && factSel.length && !demoSel.length) reasons.push('시연 이상 징후 질문인데 시연 데이터 사실이 없음');
   // 승인 기준(정책 금액)은 비교·상태·회수 검사 대상 금액이 아니다
   const amounts = factSel.filter((s) => ['amount', 'count'].includes(s.fact.meta?.type) && !/^승인 기준/.test(s.fact.label));
   // 상태를 물으면(승인·반려·미지급, 여러 개 가능) 다른 상태의 값은 거부. 금액을 물었으면 물은 상태마다 그 상태의 '금액' 문장이 있어야 한다

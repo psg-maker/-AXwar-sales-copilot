@@ -1,12 +1,11 @@
 // 실제 LLM 검증(로컬, DB·업무 상태 변경 없음): 서버 문장 목록을 만들어 실제 모델에 보내고, 고른 번호를 composePlan으로 검사한다.
 // 실행(본인 터미널에서 키를 넣고): $env:LLM_API_KEY="..."; node scripts/llm-live.mjs [결과 JSON 경로]
 // 결과 파일(기본 backups/llm-live-시각.json, Git 제외)에 질문·AI 원문·고른 문장 번호·검증 결과·최종 답·토큰을 남긴다. 키·비밀값은 기록하지 않는다.
-// 호출은 아래 질문 수만큼(최대 17회, 처리 요청 1건은 호출 없음)만 한다.
+// 기본 질문 15건 중 처리 요청 1건은 호출하지 않는다. 사용자 지정 질문은 최대 17건이다.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import * as R from '../public/rules.js';
 import { buildFacts, buildCatalog, composePlan, classify } from '../public/explain.js';
 import { explainWithLlm } from '../server/llm.js';
-import { duplicates } from '../server/demo.js';
 
 process.env.LLM_MODEL ||= 'gpt-6-luna';
 process.env.LLM_BASE_URL ||= 'https://api.openai.com/v1';
@@ -17,10 +16,6 @@ const d = JSON.parse(readFileSync(new URL('../server/data/w07.json', import.meta
 const G = R.relatedGroups(d.agencies);
 const S = { agencies: d.agencies, rebates: d.rebates, groups: G.groups, checks: R.monthlyChecks(d.agencies, d.rebates), flags: R.depositFlags(d.agencies, d.deposits), this_month: '2026-06', as_of: '2026-07-01' };
 
-// 시연 비콘을 누른 뒤와 같은 상태(시연 전용 입금 예정 3건, 중복 의심 1건, 확인 요청 1건 보류). DB는 쓰지 않는다.
-const sch = [['SC-01', 'INV-2606-001', 1200000], ['SC-02', 'INV-2606-001', 1200000], ['SC-03', 'INV-2606-002', 800000]].map(([id, ref, a]) => ({ schedule_id: id, agency_id: 'D-951', agency_name: '시연가상상회(가상)', period_ym: '2026-06', ref_no: ref, amount_krw: a, due_date: '2026-07-10' }));
-const dd = duplicates(sch);
-S.demo = { schedules: sch, duplicates: dd, requests: [{ dept_request_id: 'DR-001', dup_key: dd[0].key, agency_id: 'D-951', status: '보류', result: '증빙 부족(판단 불가)', dept: '회계팀(가정)', dup_open: true }], dept: '회계팀(가정)' };
 // LLM_LIVE_QUESTIONS="질문1|질문2"로 일부 질문만 실측할 수 있다(호출 수 = 질문 수)
 const QUESTIONS = process.env.LLM_LIVE_QUESTIONS ? process.env.LLM_LIVE_QUESTIONS.split('|').map((x) => x.trim()).filter(Boolean).slice(0, 17) : [
   '이번 달 지급 대상 중 팀 자체 처리 비율은 몇 퍼센트야?',
@@ -40,9 +35,6 @@ const QUESTIONS = process.env.LLM_LIVE_QUESTIONS ? process.env.LLM_LIVE_QUESTION
   '박상현 사장님 쪽 업체들 지난달에 실제로 지급된 돈은 얼마야?',
   '이번 달 팀 자체 처리 비율을 건수 기준으로 알려줘',
   'D-024 지지난달 장려금은?',
-  // 시연 이상 징후(서버 문장 선택)
-  '어떤 거래처의 입금 예정 기록이 중복 의심이야? 어떤 부서 확인이 필요해?',
-  '증빙이 부족하면 어떻게 처리해야 해?',
 ].slice(0, 17);
 
 const out = [];

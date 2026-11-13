@@ -125,8 +125,7 @@ try {
   const teamIds = bulk.json.state.requests.filter((r) => r.required === '영업지원팀').map((r) => r.request_id);
   const ap = await call('POST', '/api/requests/batch', { sid, body: { action: 'team_approve', request_ids: teamIds, note: '일괄 승인' } });
   assert.equal(ap.status, 200);
-  const ho = await call('POST', '/api/requests/batch', { sid, body: { action: 'handoff', request_ids: teamIds } });
-  assert.equal(ho.status, 200);
+  // 일괄 승인과 함께 자동 인계(별도 일괄 인계 없음)
   const ho2 = await call('POST', '/api/requests/batch', { sid, body: { action: 'handoff', request_ids: [teamIds[0], pr.request_id] } });
   assert.equal(ho2.status, 409);
   assert.equal(ho2.json.error, 'BATCH_FAILED');
