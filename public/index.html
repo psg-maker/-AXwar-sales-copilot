@@ -13,7 +13,7 @@
       <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
       <button type="button" id="refs-toggle" aria-pressed="false">근거·코드 보기</button>
     </header>
-    <div id="demo-banner" class="demo-banner" hidden><span><strong id="demo-banner-text"></strong> <span class="tag mock demo-badge">시연 세션 · 원자료 미변경</span></span><span class="demo-controls"><a id="demo-issues" class="btn ghost demo-issues" href="#/demo/issues" hidden>확인 필요 <span id="demo-issues-count" aria-live="polite">0건</span></a><button type="button" id="erp-open" aria-controls="erp-panel" aria-expanded="false">회계팀 ERP 열기 <span id="erp-badge" aria-live="polite"></span></button><button type="button" class="ghost" data-end-demo="1">시연 종료</button></span></div>
+    <div class="erp-toolbar"><button type="button" id="erp-open" aria-controls="erp-panel" aria-expanded="false">회계팀 ERP 열기 <span id="erp-badge" aria-live="polite"></span></button></div>
     <div class="mobile-tabs" role="tablist" aria-label="작업공간">
       <button type="button" id="sales-tab" role="tab" aria-controls="sales-panel" aria-selected="true" tabindex="0">영업지원</button>
       <button type="button" id="erp-tab" role="tab" aria-controls="erp-panel" aria-selected="false" tabindex="-1">회계팀 ERP <span id="erp-tab-badge" aria-live="polite"></span></button>
@@ -26,13 +26,7 @@
         <a href="#/issues">확인 필요</a>
         <a href="#/cases">소명 요청·검토 내역</a>
         <a href="#/changes">거래처 정보 변경 이력</a>
-        <section class="demo-menu" aria-label="시연">
-          <strong>원자료로 시연</strong>
-          <button type="button" data-start-demo="A">팀 전결 정상 흐름 시연</button>
-          <button type="button" data-start-demo="B">주소 변경으로 승인권한 재검토</button>
-          <button type="button" data-start-demo="C">C: B의 증빙 부족·반려 이어가기</button>
-          <a id="demo-link" href="#/demo" hidden>시연 · 확인 필요</a>
-        </section>
+        <a href="#/completion">완료 조건·업무 절차</a>
         <div class="legend">
           <p>근거 표시</p>
           <span class="tag src">원본</span> 제공 자료 그대로<br>
@@ -71,7 +65,7 @@
       <h2>⑤ 확인 필요와 소명</h2><p>확인 필요는 부정 확정이 아닙니다. 증빙은 지급 요청 화면에서 접수합니다. 사유가 인정돼도 관련자 합산과 승인권한은 유지됩니다.</p>
       <h2>⑥ 서버 확정의 뜻</h2><p>규칙 계산 결과라는 뜻이며 실제 지급 확정이 아닙니다.</p>
       <h2>⑦ 코파일럿의 역할</h2><p>설명·초안만 돕습니다. 승인·반려·지급을 실행하지 않으며, 저장한 요청서는 실제 발송되지 않습니다.</p>
-      <h2>⑧ 업무 작업공간과 시연 구분</h2><p>시연은 원자료의 거래처·금액으로 별도 진행합니다. A의 관련 거래처 제외와 B의 주소 변경은 시연용 가정입니다. 처리 기록은 시연 세션에만 남고, 업무 작업공간과 원자료는 바뀌지 않습니다. C는 B의 요청을 이어받습니다.</p>
+      <h2>⑧ 업무 절차와 초기화</h2><p>완료 조건·업무 절차 화면에서 세 상황의 순서를 확인하세요. 거래처 변경과 요청 기록은 현재 작업공간에만 저장됩니다. 처음부터 다시 진행하려면 거래처 정보 변경 이력에서 이 작업공간을 초기화하세요.</p>
     </dialog>
     <script type="module" src="app.js"></script>
     <script type="module" src="erp.js"></script>

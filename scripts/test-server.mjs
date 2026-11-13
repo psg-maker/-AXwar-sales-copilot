@@ -187,7 +187,7 @@ try {
   const extra = await call('POST', '/api/copilot', { sid, body: { question: '지급 대상', required: '영업지원팀' } });
   assert.equal(extra.status, 400);
 
-  // 7-2. AI 한도: 시연 하위 세션은 부모 작업공간 횟수와 합산, 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다
+  // 7-2. AI 한도: 현재 작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다
   const db = new pg.Client({ connectionString: DB }); // 로컬 DB만(파일 위쪽 호스트 검사)
   await db.connect();
   const before = (await db.query('SELECT count FROM llm_usage WHERE day = current_date')).rows[0]?.count;
@@ -195,7 +195,6 @@ try {
     const total = async () => (await db.query('SELECT count FROM llm_usage WHERE day = current_date')).rows[0]?.count ?? 0;
     const used = async (id) => (await db.query('SELECT llm_count FROM sessions WHERE session_id = $1', [id])).rows[0].llm_count;
     const ws = (await call('POST', '/api/session', { body: {} })).json.state.session_id;
-    const demo = (await call('POST', '/api/demo-session', { sid: ws, body: { scenario: 'A' } })).json.demo_session_id;
     // 질문 이해층: 인사는 LLM을 부르지 않고(횟수 그대로), 후속 맥락은 서버가 검증해 이어받으며, 잘못된 맥락 형식은 무시
     const g0 = await used(ws);
     const hi = await call('POST', '/api/copilot', { sid: ws, body: { question: '안녕' } });
@@ -212,11 +211,11 @@ try {
     assert.match(nm.json.answer, /성일상사24\(D-024\)/);
     await db.query('UPDATE sessions SET llm_count = 5, llm_day = current_date WHERE session_id = $1', [ws]);
     const t0 = await total();
-    await call('POST', '/api/copilot', { sid: demo, body: { question: '이번 달 지급 대상 보여줘' } });
-    assert.equal(await used(ws), 6, '시연 질문은 부모 작업공간 횟수로 센다');
+    await call('POST', '/api/copilot', { sid: ws, body: { question: '이번 달 지급 대상 보여줘' } });
+    assert.equal(await used(ws), 6, '업무 질문은 현재 작업공간 횟수로 센다');
     assert.equal(await total(), t0 + 1);
     await db.query('UPDATE sessions SET llm_count = 20 WHERE session_id = $1', [ws]);
-    const lim = await call('POST', '/api/copilot', { sid: demo, body: { question: '이번 달 지급 대상 보여줘' } });
+    const lim = await call('POST', '/api/copilot', { sid: ws, body: { question: '이번 달 지급 대상 보여줘' } });
     assert.equal(lim.json.source, 'rules');
     assert.match(lim.json.fallback_reason, /한도/);
     assert.equal(await total(), t0 + 1, '작업공간 한도를 넘은 요청은 전체 횟수를 쓰지 않는다');

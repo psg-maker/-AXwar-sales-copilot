@@ -2,12 +2,11 @@
 // 모든 쓰기는 tx 안에서 세션 행 잠금 → (요청 행 잠금) → 재계산 → 저장 순서로 실행한다.
 import {
   relatedGroups, monthlyChecks, depositFlags, won, LIMIT_KRW, TEAM, EXEC, transition, initialStatus,
-  applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, CAUSES, postReview, POST_HANDOFF,
+  applyChanges, staleReason, CHANGE_FIELDS, requiredEvidence, EVIDENCE_STATUS, CAUSES, postReview, POST_HANDOFF, TRANSITIONS,
 } from '../public/rules.js';
 import { allowedActions, blockedReasons } from '../public/actions.js';
 import { loadSource } from './db.js';
 import * as Demo from './demo.js';
-import { scenarioSource, titleOf, focusOf, evidenceChangeOf } from './scenarios.js';
 import { HttpError } from './http.js';
 
 export const AS_OF = '2026-07-01';
@@ -21,9 +20,7 @@ const pad = (n) => String(n).padStart(3, '0');
 
 // 세션의 저장 상태 + 원본으로 현재 판정을 계산한다.
 export async function compute(c, sid) {
-  const scenario = (await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario || null;
-  const raw = await source();
-  const src = scenario ? scenarioSource(scenario, raw) : raw;
+  const src = await source();
   const changes = (await c.query('SELECT doc FROM master_changes WHERE session_id = $1 ORDER BY change_id', [sid])).rows.map((x) => x.doc);
   const reqRows = (await c.query('SELECT doc, version FROM payout_requests WHERE session_id = $1 ORDER BY request_id', [sid])).rows;
   const requests = reqRows.map((x) => ({ ...x.doc, version: x.version }));
@@ -33,7 +30,7 @@ export async function compute(c, sid) {
   const checks = monthlyChecks(agencies, src.rebates);
   const flags = depositFlags(agencies, src.deposits);
   const demo = await Demo.load(c, sid); // 시연 전용(세션별)
-  return { scenario, src, changes, requests, letters, agencies, G, checks, flags, demo };
+  return { src, changes, requests, letters, agencies, G, checks, flags, demo };
 }
 
 // 화면에 보내는 원본 필드(화면이 쓰는 것만). 전체 원본 행·파일은 API로 내보내지 않는다.
@@ -61,10 +58,12 @@ export function publicState(s, sid) {
     flags: s.flags.map(({ matched_ar_id, ...f }) => f),
     changes: s.changes,
     letters: s.letters,
-    requests: s.requests.map((r) => ({ ...r, allowed_actions: allowedActions(r), blocked_reasons: blockedReasons(r) })),
+    requests: s.requests.map((r) => {
+      const stale = ACTIVE(r) ? staleReason(r, s.checks) : '';
+      return { ...r, stale_reason: stale, allowed_actions: allowedActions(r).filter((a) => a.action !== 'mock_paid' || (r.erp_receipt && !stale)), blocked_reasons: blockedReasons(r) };
+    }),
     demo: { ...s.demo, dept: Demo.DEPT },
-    scenario: s.scenario ? { id: s.scenario, title: titleOf(s.scenario), focus_ids: focusOf(s.scenario), evidence_change: evidenceChangeOf(s.scenario) } : null,
-    review_items: s.scenario ? reviewItems(s) : [],
+    review_items: reviewItems(s),
     accounting: accountingView(s.requests),
   };
 }
@@ -119,17 +118,22 @@ export function inbox(s) {
   const items = s.requests.filter((r) => POST_HANDOFF.includes(r.status)).map((r) => {
     const i = r.history.findLastIndex((h) => h.action === 'handoff');
     const prev = r.history[i - 1];
+    const why = staleReason(r, s.checks);
     return {
       request_id: r.request_id, unit_id: r.unit_id,
       unit_name: r.members.map((id) => name(id).replace(/\s*\(.*\)\s*$/, '')).join('·'),
       members: r.members.map((id) => ({ agency_id: id, name: name(id) })),
       total_krw: r.total_krw, required: r.required, status: r.status,
       handed_off_at: r.history[i]?.at || null,
+      received_at: r.erp_receipt?.at || null,
+      receipt_status: r.erp_receipt ? '수신 완료' : '수신 대기',
+      stale_reason: why,
+      can_receive: r.status === '회계 인계' && !r.erp_receipt && !why,
       approved_action: ['team_approve', 'exec_approve'].includes(prev?.action) && r.history[i].note?.includes('자동 인계') ? prev.action : null, // 수동 인계는 null
       payees: (r.payees || []).map((p) => ({ ...p, amount_krw: Number(p.amount_krw), name: name(p.agency_id) })),
     };
   }).sort((a, b) => String(b.handed_off_at).localeCompare(String(a.handed_off_at)));
-  return { scenario: s.scenario, count: items.length, items };
+  return { count: items.length, items };
 }
 
 export async function lockSession(c, sid) {
@@ -140,8 +144,6 @@ export async function lockSession(c, sid) {
   return r.rows[0];
 }
 
-const scenarioOf = async (c, sid) => (await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario || null;
-const demoNote = (scenario, note) => (scenario && !note.startsWith('[시연]') ? `[시연] ${note}` : note); // 시연 처리를 실제 승인·회신으로 오인하지 않게
 
 function snapshotOf(s, unit) {
   const g = s.G.groups.find((x) => x.group_id === unit.unit_id);
@@ -188,7 +190,7 @@ export async function createRequests(c, sid, unitIds) {
     const snapshot = snapshotOf(s, unit);
     const status = initialStatus(snapshot);
     const id = await nextId(c, sid, 'payout_requests', 'request_id', 'PR');
-    const note = demoNote(s.scenario, status === '소명 대기' ? '정황 있음 → 소명 회신 전까지 상신·승인 보류' : '지급 요청 작성 · 근거 저장');
+    const note = status === '소명 대기' ? '정황 있음 → 소명 회신 전까지 상신·승인 보류' : '지급 요청 작성 · 근거 저장';
     const doc = {
       request_id: id, unit_id: unit.unit_id, members: unit.members, period_ym: unit.period_ym,
       rebate_ids: rows.map((r) => r.rebate_id), total_krw: unit.total_krw, required: unit.required, status,
@@ -215,29 +217,25 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
   if (expectedVersion != null && expectedVersion !== req.version) {
     throw new HttpError(409, 'STALE', '다른 작업으로 내용이 바뀌었습니다. 최신 내용을 확인해 주세요.', { request_id: requestId });
   }
+  const s = await compute(c, sid);
   if (action !== 'withdraw') {
     // 처리 시점에 다시 계산해 요청 당시 판정과 달라졌으면 진행하지 않는다(정정과의 경쟁 방지).
-    const s = await compute(c, sid);
     const why = staleReason(req, s.checks);
+    if (why && POST_HANDOFF.includes(req.status) && action === 'mock_paid') {
+      throw new HttpError(409, 'RULE_BLOCKED', `인계 후 판정이 달라져 지급 처리 결과를 기록할 수 없습니다(${why}). 회계 반려 후 요청을 취소하고 새 판정으로 다시 요청하세요.`, { request_id: requestId });
+    }
     if (why && !POST_HANDOFF.includes(req.status) && !['재검토 필요', '취소'].includes(req.status)) {
       throw new HttpError(409, 'RULE_BLOCKED', `요청 당시와 판정이 달라져 처리할 수 없습니다(${why}). 재검토가 필요합니다.`, { request_id: requestId });
     }
   }
+  if (action === 'mock_paid' && !req.erp_receipt) throw new HttpError(409, 'RULE_BLOCKED', 'ERP 수신 완료 후 처리 결과를 기록하세요.');
   if (action === 'handoff' && !note) note = '회계팀 지급 준비 업무 생성(모의) · 수취계좌 = 요청 당시 등록계좌';
   if (action === 'mock_paid' && !note) note = '회계팀 모의 회신 · 실제 은행 송금 확인 아님';
   let next;
   try { next = transition(req, action, { at: new Date().toISOString(), note }); } catch (e) {
     throw new HttpError(409, 'RULE_BLOCKED', e.message, { request_id: requestId });
   }
-  const scenario = await scenarioOf(c, sid); // 전이 검사(사유 필수 등)는 원래 메모로 하고, 기록에만 시연 표시
-  if (scenario) next.history.at(-1).note = demoNote(scenario, next.history.at(-1).note || '모의 처리');
-  // 시연 세션: 최종 승인과 같은 트랜잭션에서 rules.js의 handoff 전이를 이어서 실행(회계팀 자동 인계). 업무 작업공간은 기존처럼 수동.
-  const auto = scenario && ['team_approve', 'exec_approve'].includes(action);
-  if (auto) {
-    await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
-    next = transition(next, 'handoff', { at: new Date().toISOString(), note: demoNote(scenario, '최종 승인과 함께 회계팀 자동 인계(모의) · 수취계좌 = 요청 당시 등록계좌') });
-  }
-  if (action === 'handoff' || auto) {
+  if (action === 'handoff') {
     next.payees = next.snapshot.rows.map((x) => ({ agency_id: x.agency_id, rebate_id: x.rebate_id, amount_krw: x.rebate_amount_krw, account: next.snapshot.agencies.find((a) => a.agency_id === x.agency_id).bank_account_no }));
   }
   if (action === 'internal_review' && cause) {
@@ -246,8 +244,15 @@ export async function act(c, sid, requestId, action, { note = '', expectedVersio
   }
   if (action === 'withdraw') await c.query('UPDATE request_rebates SET active = false WHERE session_id = $1 AND request_id = $2', [sid, requestId]);
   await saveReq(c, sid, next);
-  if (auto) await event(c, sid, requestId, 'handoff', '승인', next.status, next.history.at(-1).note);
-  else await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+  await event(c, sid, requestId, action, req.status, next.status, next.history.at(-1).note);
+  if (!POST_HANDOFF.includes(next.status) && TRANSITIONS.flag_recheck.from.includes(next.status)) {
+    const why = staleReason(next, s.checks);
+    if (why) {
+      const flagged = transition(next, 'flag_recheck', { at: new Date().toISOString(), note: `인계 후 판정 변경: ${why}` });
+      await saveReq(c, sid, flagged);
+      await event(c, sid, requestId, 'flag_recheck', next.status, flagged.status, flagged.history.at(-1).note);
+    }
+  }
   return next.request_id;
 }
 
@@ -259,7 +264,7 @@ export async function setEvidence(c, sid, requestId, itemId, status, expectedVer
   const item = (req.evidence || []).find((x) => x.id === itemId);
   if (!item) throw new HttpError(404, 'NOT_FOUND', '증빙 항목을 찾을 수 없습니다.');
   item.status = status;
-  const note = demoNote(await scenarioOf(c, sid), `증빙 '${item.label}' → ${status}`);
+  const note = `증빙 '${item.label}' → ${status}`;
   req.history.push({ at: new Date().toISOString(), from: req.status, to: req.status, action: 'evidence', note });
   await saveReq(c, sid, req);
   await event(c, sid, requestId, 'evidence', req.status, req.status, note);
@@ -307,7 +312,7 @@ export async function recordChange(c, sid, f) {
     const why = staleReason(r, after.checks);
     if (!why || ['재검토 필요', '취소'].includes(r.status)) continue;
     if (POST_HANDOFF.includes(r.status)) { notify.push(`${r.request_id}(${why})`); continue; }
-    const next = transition(r, 'flag_recheck', { at: new Date().toISOString(), note: demoNote(after.scenario, `${change.change_id} 정보 변경: ${why}`) });
+    const next = transition(r, 'flag_recheck', { at: new Date().toISOString(), note: `${change.change_id} 정보 변경: ${why}` });
     await saveReq(c, sid, next);
     await event(c, sid, r.request_id, 'flag_recheck', r.status, next.status, next.history.at(-1).note);
     rechecked.push(r.request_id);
@@ -322,10 +327,8 @@ export async function recordChange(c, sid, f) {
   return change;
 }
 
-// 과거 승인권한 불일치 사후 검토 기록(시연 세션 전용). 과거 장려금 기록은 바꾸지 않고 요청에 검토 근거·이력만 더한다.
+// 과거 장려금 기록은 바꾸지 않고 현재 요청에 검토 근거·이력만 더한다.
 export async function postReviewDone(c, sid, requestId, note, expectedVersion) {
-  const scenario = await scenarioOf(c, sid);
-  if (!scenario) throw new HttpError(409, 'RULE_BLOCKED', '사후 검토 기록은 시연 세션에서만 사용할 수 있습니다.');
   if (!note.trim()) throw new HttpError(400, 'BAD_INPUT', '사후 검토 근거를 입력하세요.');
   const req = await lockReq(c, sid, requestId);
   if (expectedVersion != null && expectedVersion !== req.version) throw new HttpError(409, 'STALE', '다른 작업으로 내용이 바뀌었습니다. 최신 내용을 확인해 주세요.', { request_id: requestId });
@@ -334,12 +337,28 @@ export async function postReviewDone(c, sid, requestId, note, expectedVersion) {
   const s = await compute(c, sid);
   const months = s.checks.filter((x) => x.unit_id === req.unit_id && x.mismatch).map((x) => x.period_ym).sort();
   if (!months.length) throw new HttpError(409, 'RULE_BLOCKED', '이 요청의 단위에는 과거 승인권한 불일치가 없습니다.', { request_id: requestId });
-  const full = demoNote(scenario, `사후 검토(${months.join(', ')}): ${note.trim()}`);
+  const full = `사후 검토(${months.join(', ')}): ${note.trim()}`;
   req.post_review = { months, note: note.trim(), by: '영업지원팀', at: new Date().toISOString() };
   req.history.push({ at: req.post_review.at, from: req.status, to: req.status, action: 'post_review', note: full });
   await saveReq(c, sid, req);
   await event(c, sid, requestId, 'post_review', req.status, req.status, full);
   return requestId;
+}
+
+export async function receiveErp(c, sid, requestId) {
+  const req = await lockReq(c, sid, requestId);
+  if (req.status !== '회계 인계' || req.erp_receipt) throw new HttpError(409, 'RULE_BLOCKED', '회계 인계된 미수신 요청만 수신할 수 있습니다.');
+  const state = await compute(c, sid);
+  const changed = staleReason(req, state.checks);
+  if (changed) throw new HttpError(409, 'RULE_BLOCKED', `인계 후 판정이 달라져 ERP 수신을 완료할 수 없습니다(${changed}). 회계팀 확인이 필요합니다.`);
+  const unresolved = reviewItems(state).filter((x) => x.unit_id === req.unit_id && !x.done);
+  if (unresolved.length || req.evidence?.some((x) => x.status !== '받음')) throw new HttpError(409, 'RULE_BLOCKED', '소명·사후 검토가 미해결이라 ERP 수신을 완료할 수 없습니다.');
+  const at = new Date().toISOString();
+  req.erp_receipt = { at, status: '수신 완료' };
+  req.history.push({ at, from: req.status, to: req.status, action: 'erp_receive', note: '회계팀 ERP 수신 완료(모의)' });
+  await saveReq(c, sid, req);
+  await event(c, sid, requestId, 'erp_receive', req.status, req.status, '회계팀 ERP 수신 완료(모의)');
+  return req.erp_receipt;
 }
 
 export async function saveLetter(c, sid, agencyId, body) {

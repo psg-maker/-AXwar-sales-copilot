@@ -2,7 +2,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const panel = $('#erp-panel'), openButton = $('#erp-open'), salesTab = $('#sales-tab'), erpTab = $('#erp-tab');
 const narrow = matchMedia('(max-width: 899px)');
-let session = null, timer = null, seen = new Set(), stopped = false, busy = false;
+let session = null, timer = null, stopped = false, busy = false;
 
 function refsState() {
   let on = false;
@@ -25,9 +25,10 @@ function refsStateFromDom() {
 refsState();
 
 panel.innerHTML = `<header class="erp-head"><h2>Corevia 회계 ERP</h2><p class="muted">회계팀 · 가상 회사</p></header>
-  <nav class="erp-nav" aria-label="ERP 메뉴"><button type="button" data-menu="inbox" aria-current="page">수신함</button><span id="erp-count" class="erp-badge" aria-live="polite"></span>${['전표', '지급', '거래처', '보고서'].map((x) => `<button type="button" aria-disabled="true" title="시연에서 사용하지 않음">${x}<span class="sr"> 시연에서 사용하지 않음</span></button>`).join('')}</nav>
+  <nav class="erp-nav" aria-label="ERP 메뉴"><button type="button" data-menu="inbox" aria-current="page">수신함</button><span id="erp-count" class="erp-badge" aria-live="polite"></span>${['전표', '지급', '거래처', '보고서'].map((x) => `<button type="button" aria-disabled="true" title="현재 사용하지 않음">${x}<span class="sr"> 현재 사용하지 않음</span></button>`).join('')}</nav>
   <p class="note erp-note">역할 분리는 시연용입니다(로그인·권한 없음). 인계는 지급 완료가 아닙니다.</p>
-  <section id="erp-content" class="erp-content" aria-live="polite" aria-label="수신함 내용"><p class="muted">시연 세션을 기다리는 중입니다.</p></section>`;
+  <p id="erp-error" class="note warn" role="alert" hidden></p>
+  <section id="erp-content" class="erp-content" aria-live="polite" aria-label="수신함 내용"><p class="muted">작업공간을 불러오는 중입니다.</p></section>`;
 
 function setTab(erp, focus = false) {
   document.body.classList.toggle('erp-tab', erp);
@@ -48,21 +49,21 @@ function updateBadge(n) {
   $('#erp-open').innerHTML = `회계팀 ERP ${panel.hidden ? '열기' : '닫기'} <span id="erp-badge" class="erp-badge" aria-live="polite">${n ? `<span class="sr">신규 </span>${n}<span class="sr">건</span>` : ''}</span>`;
   $('#erp-tab-badge').innerHTML = badge;
 }
-// 시연 세션이면 패널을 닫아 두어도 조회한다(닫힌 동안 들어온 건을 'ERP 열기' 배지로 알림). 계약 §4 2026-11-13 Claude 정정.
 function visible() { return document.visibilityState === 'visible'; }
 let last = [];
 function stop(message) { stopped = true; clearInterval(timer); timer = null; $('#erp-content').innerHTML = `<p class="note">${esc(message)}</p>`; }
 function money(n) { return `${Number(n).toLocaleString('ko-KR')}원`; }
-// 신규 = 회계 담당자가 아직 확인하지 않은 건. '수신함' 메뉴나 그 건을 누르면 확인한 것으로 친다(목록이 보인다고 바로 지우지 않음).
 function render(items) {
   last = items;
-  updateBadge(items.filter((x) => !seen.has(x.request_id)).length);
-  $('#erp-content').innerHTML = items.length ? items.map((x) => `<article class="erp-item" data-id="${esc(x.request_id)}" tabindex="0"><h3>${seen.has(x.request_id) ? '' : '<span class="erp-new">신규</span> '}${esc(x.unit_name)} <span class="ref" data-ref="code">${esc(x.unit_id)}</span></h3>
-    <p><b>합산액</b> ${money(x.total_krw)} · <b>필요 승인</b> ${esc(x.required)}</p><p><b>상태</b> ${esc(x.status)} · <b>인계 시각</b> ${esc(String(x.handed_off_at).replace('T', ' ').slice(0, 16))}</p>
+  updateBadge(items.filter((x) => !x.received_at).length);
+  $('#erp-content').innerHTML = items.length ? items.map((x) => `<article class="erp-item" data-id="${esc(x.request_id)}"><h3>${x.received_at ? '' : '<span class="erp-new">수신 대기</span> '}${esc(x.unit_name)} <span class="ref" data-ref="code">${esc(x.unit_id)}</span></h3>
+    <p><b>합산액</b> ${money(x.total_krw)} · <b>필요 승인</b> ${esc(x.required)}</p><p><b>상태</b> ${esc(x.status)} · <b>ERP ${esc(x.receipt_status)}</b> ${x.received_at ? `· <b>수신 시각</b> ${esc(String(x.received_at).replace('T', ' ').slice(0, 16))}` : ''} · <b>인계 시각</b> ${esc(String(x.handed_off_at).replace('T', ' ').slice(0, 16))}</p>
+    ${x.stale_reason ? '<p class="note warn">판정 변경으로 수신 불가 · 영업지원팀 재요청 필요</p>' : ''}
+    ${x.can_receive ? `<p><button type="button" data-receive="${esc(x.request_id)}">ERP 수신 완료 기록</button></p>` : ''}
     <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th class="ref" data-ref="code">장려금</th><th class="num">금액</th><th>계좌</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td class="ref" data-ref="code">${esc(p.rebate_id)}</td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 건이 없습니다</p>';
 }
 async function poll() {
-  if (busy || stopped || !visible() || !session || !window.W07) return;
+  if (busy || stopped || (!visible() && panel.hidden) || !session || !window.W07) return;
   const sid = window.W07.sid();
   if (!sid || sid !== session.sid) return;
   busy = true;
@@ -71,9 +72,7 @@ async function poll() {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (r.status === 404) { $('#erp-content').innerHTML = '<p class="note">수신함을 불러올 수 없습니다(서버 준비 중)</p>'; return; }
-      if (r.status === 401 || data.code === 'NO_SESSION') return stop('세션을 확인할 수 없습니다. 시연을 다시 시작해 주세요.');
-      if (r.status === 410 || data.code === 'DEMO_ENDED') return stop('종료된 시연입니다.');
-      if (r.status === 409 || data.code === 'DEMO_ONLY') { panel.hidden = true; document.body.classList.remove('erp-split'); openButton.hidden = true; return; }
+      if (r.status === 401 || data.code === 'NO_SESSION') return stop('작업공간을 확인할 수 없습니다. 다시 연결해 주세요.');
       $('#erp-content').innerHTML = `<p class="note">수신함 조회 실패: ${esc(data.reason || r.status)}</p>`; return;
     }
     if (sid !== session?.sid) return;
@@ -82,15 +81,15 @@ async function poll() {
   finally { busy = false; }
 }
 function resetSession(detail = {}) {
-  clearInterval(timer); timer = null; stopped = false; busy = false; seen = new Set();
+  clearInterval(timer); timer = null; stopped = false; busy = false;
   const w = window.W07;
-  const demo = detail.demo === true ? { sid: detail.sid, scenario: detail.scenario } : detail.demo === false ? null : w?.demo?.();
-  const sid = demo?.sid || (demo ? w?.sid?.() : null);
-  session = demo && sid ? { sid, scenario: demo.scenario } : null;
+  const sid = detail.sid || w?.sid?.();
+  session = sid ? { sid } : null;
   const enabled = Boolean(session);
   openButton.hidden = !enabled; panel.hidden = true; document.body.classList.remove('erp-split');
   openButton.setAttribute('aria-expanded', 'false'); updateBadge(0); setTab(false);
-  $('#erp-content').innerHTML = enabled ? '<p class="muted">수신함을 여세요.</p>' : '<p class="muted">시연 세션을 기다리는 중입니다.</p>';
+  $('#erp-error').hidden = true;
+  $('#erp-content').innerHTML = enabled ? '<p class="muted">수신함을 여세요.</p>' : '<p class="muted">작업공간을 불러오는 중입니다.</p>';
   if (enabled) { timer = setInterval(poll, 3000); if (visible()) poll(); }
 }
 openButton.addEventListener('click', () => {
@@ -99,11 +98,22 @@ openButton.addEventListener('click', () => {
   openButton.setAttribute('aria-expanded', String(open));
   $('#erp-open').setAttribute('aria-expanded', String(open));
   if (open) { setTab(true); poll(); } else setTab(false);
-  updateBadge(last.filter((x) => !seen.has(x.request_id)).length); // 열기/닫기 문구
+  updateBadge(last.filter((x) => !x.received_at).length);
 });
-document.querySelector('[data-menu="inbox"]').addEventListener('click', () => { for (const x of last) seen.add(x.request_id); render(last); poll(); });
-$('#erp-content').addEventListener('click', (e) => { const id = e.target.closest('.erp-item')?.dataset.id; if (id && !seen.has(id)) { seen.add(id); render(last); } });
-$('#erp-content').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.closest('.erp-item')?.click(); });
+document.querySelector('[data-menu="inbox"]').addEventListener('click', poll);
+$('#erp-content').addEventListener('click', async (e) => {
+  const id = e.target.closest('[data-receive]')?.dataset.receive;
+  if (!id || busy || !session) return;
+  const sid = session.sid; busy = true;
+  try {
+    const r = await fetch(`/api/accounting/inbox/${id}/receive`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-session-id': sid }, body: '{}' });
+    const data = await r.json();
+    if (!r.ok) { $('#erp-error').textContent = data.reason || '수신을 완료하지 못했습니다.'; $('#erp-error').hidden = false; return; }
+    $('#erp-error').hidden = true;
+    document.dispatchEvent(new CustomEvent('w07:erp-received'));
+  } catch { $('#erp-error').textContent = '수신 결과를 확인할 수 없습니다. 다시 조회하세요.'; $('#erp-error').hidden = false; }
+  finally { busy = false; poll(); }
+});
 document.addEventListener('w07:session', (e) => resetSession(e.detail || {}));
 document.addEventListener('visibilitychange', () => { if (visible()) poll(); });
 narrow.addEventListener('change', () => { if (narrow.matches && document.body.classList.contains('erp-split')) setTab(false); });

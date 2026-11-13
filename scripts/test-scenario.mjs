@@ -1,184 +1,168 @@
-// A 정상 → B 조건 변경 → 같은 세션 C 증빙 부족·반려. 로컬 격리 시험 DB만 사용한다.
+// 실제 업무 작업공간 A → 초기화 → B/C 및 ERP 수신. 로컬 격리 시험 DB 전용.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import pg from 'pg';
-
 const DB = process.env.TEST_DATABASE_URL || 'postgres://postgres:w07local@127.0.0.1:55432/w07_scntest';
 const u = new URL(DB);
-if (u.hostname !== '127.0.0.1' || u.port !== '55432' || !/test/i.test(u.pathname)) {
-  console.error('127.0.0.1:55432의 이름에 test가 있는 DB만 허용합니다.'); process.exit(1);
-}
-{
-  const admin = new pg.Client({ connectionString: Object.assign(new URL(DB), { pathname: '/postgres' }).href });
-  await admin.connect();
-  const name = u.pathname.slice(1);
-  if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [name])).rowCount) await admin.query(`CREATE DATABASE "${name}"`);
-  await admin.end();
-}
-
-let srv, log = '';
+if (u.hostname !== '127.0.0.1' || u.port !== '55432' || !/test/i.test(u.pathname)) throw Error('로컬 격리 시험 DB만 허용');
+const admin = new pg.Client({ connectionString: Object.assign(new URL(DB), { pathname: '/postgres' }).href });
+await admin.connect();
+const name = u.pathname.slice(1);
+if (!(await admin.query('SELECT 1 FROM pg_database WHERE datname=$1', [name])).rowCount) await admin.query(`CREATE DATABASE "${name}"`);
+await admin.end();
 const PORT = 8340 + Math.floor(Math.random() * 40), BASE = `http://127.0.0.1:${PORT}`;
+let srv, log = '';
 const start = async () => {
-  srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: '', LLM_API_KEY: '', LLM_MODEL: '', LLM_BASE_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  srv = spawn(process.execPath, ['server/index.js'], { env: { ...process.env, DATABASE_URL: DB, PORT: String(PORT), W07_DATASET: '', LLM_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   srv.stdout.on('data', (b) => (log += b)); srv.stderr.on('data', (b) => (log += b));
   for (let i = 0; i < 120 && !/db ready/.test(log); i++) await new Promise((r) => setTimeout(r, 250));
-  assert.match(log, /db ready/, '서버가 준비되지 않음');
+  assert.match(log, /db ready/, '서버 시작 실패');
 };
-const stop = () => new Promise((r) => { srv.once('exit', r); srv.kill(); });
-const call = async (m, p, { sid, body } = {}) => {
-  const r = await fetch(BASE + p, { method: m, headers: { 'content-type': 'application/json', ...(sid ? { 'x-session-id': sid } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  return { status: r.status, json: await r.json().catch(() => null) };
+const call = async (method, path, sid, body) => {
+  const r = await fetch(BASE + path, { method, headers: { 'content-type': 'application/json', ...(sid ? { 'x-session-id': sid } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, data: await r.json() };
 };
-const ok = async (p) => { const r = await p; assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
-const state = async (sid) => (await ok(call('GET', '/api/state', { sid }))).state;
-const act = (sid, id, action, extra = {}) => call('POST', `/api/requests/${id}/actions`, { sid, body: { action, ...extra } });
-const evidence = (sid, id, item, status) => call('PATCH', `/api/requests/${id}/evidence/${item}`, { sid, body: { status } });
-const req = (st, id) => st.requests.find((r) => r.request_id === id);
-const sig = (st) => JSON.stringify({ n: [st.source.agencies.length, st.source.rebates.length, st.source.deposits.length], ds: st.dataset, m: st.checks.filter((c) => c.mismatch).map((c) => `${c.unit_id}|${c.period_ym}`), f: st.flags.map((f) => f.deposit_id), r: st.requests.map((r) => `${r.request_id}|${r.status}|${r.version}`), ch: st.changes.length, l: st.letters.length });
-const dbRead = async (sql, params = []) => { const c = new pg.Client({ connectionString: DB }); await c.connect(); try { return (await c.query(sql, params)).rows; } finally { await c.end(); } };
-const srcRows = async () => JSON.stringify((await dbRead("SELECT (SELECT md5(string_agg(row::text, ',' ORDER BY agency_id)) FROM src_agencies) a, (SELECT md5(string_agg(row::text, ',' ORDER BY rebate_id)) FROM src_rebates) b, (SELECT md5(string_agg(row::text, ',' ORDER BY deposit_id)) FROM src_deposits) d"))[0]);
-const records = async (sid) => JSON.stringify((await dbRead(`SELECT
-  (SELECT jsonb_agg(doc ORDER BY request_id) FROM payout_requests WHERE session_id=$1) requests,
-  (SELECT jsonb_agg(jsonb_build_object('request_id',request_id,'action',action,'note',note,'to',to_status) ORDER BY id) FROM request_events WHERE session_id=$1) events,
-  (SELECT jsonb_agg(doc ORDER BY change_id) FROM master_changes WHERE session_id=$1) changes,
-  (SELECT jsonb_agg(doc ORDER BY case_id) FROM letters WHERE session_id=$1) letters,
-  (SELECT count(*)::int FROM request_rebates WHERE session_id=$1) rebate_links`, [sid]))[0]);
-
+const ok = async (method, path, sid, body) => { const r = await call(method, path, sid, body); assert.equal(r.status, 200, JSON.stringify(r.data)); return r.data; };
+const get = async (sid) => (await ok('GET', '/api/state', sid)).state;
+const act = (sid, id, action, note = '') => call('POST', `/api/requests/${id}/actions`, sid, { action, note });
+const goodAct = async (sid, id, action, note = '') => (await ok('POST', `/api/requests/${id}/actions`, sid, { action, note })).state;
+const db = async (sql, args = []) => { const c = new pg.Client({ connectionString: DB }); await c.connect(); try { return (await c.query(sql, args)).rows; } finally { await c.end(); } };
+const srcHash = async () => JSON.stringify((await db("SELECT (SELECT md5(string_agg(row::text, ',' ORDER BY agency_id)) FROM src_agencies) a, (SELECT md5(string_agg(row::text, ',' ORDER BY rebate_id)) FROM src_rebates) b, (SELECT md5(string_agg(row::text, ',' ORDER BY deposit_id)) FROM src_deposits) d"))[0]);
 try {
   await start();
-  const raw = JSON.parse(readFileSync(new URL('../server/data/w07.json', import.meta.url), 'utf8'));
-  const main = (await ok(call('POST', '/api/session', { body: {} }))).state.session_id;
-  await ok(call('POST', '/api/requests', { sid: main, body: { unit_ids: ['D-001'] } }));
-  const mainSig = sig(await state(main)), mainRecords = await records(main), src0 = await srcRows();
-  assert.equal((await call('POST', '/api/demo-session', { sid: main, body: { scenario: 'C' } })).status, 409, 'C는 B 요청 없이 시작 불가');
-  assert.equal((await call('POST', '/api/demo-session', { body: { scenario: 'A' } })).status, 401);
+  const a = (await ok('POST', '/api/session', null, {})).state.session_id;
+  const other = (await ok('POST', '/api/session', null, {})).state.session_id;
+  const original = await srcHash();
+  assert.equal((await call('POST', '/api/demo-session', a, { scenario: 'A' })).status, 404);
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).count, 0);
+  let st = (await ok('POST', '/api/requests', a, { unit_ids: ['D-001'] })).state;
+  assert.deepEqual([st.requests[0].required, st.requests[0].status], ['영업지원팀', '작성됨']);
+  assert.equal((await call('POST', '/api/accounting/inbox/PR-001/receive', a, {})).status, 409);
+  st = await goodAct(a, 'PR-001', 'team_approve');
+  assert.equal(st.requests[0].status, '승인');
+  st = await goodAct(a, 'PR-001', 'handoff');
+  assert.equal(st.requests[0].status, '회계 인계');
+  assert.equal((await act(a, 'PR-001', 'mock_paid')).status, 409);
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).items[0].receipt_status, '수신 대기');
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).items[0].can_receive, true);
+  st = (await ok('POST', '/api/accounting/inbox/PR-001/receive', a, {})).state;
+  assert.ok(st.requests[0].erp_receipt?.at);
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).items[0].receipt_status, '수신 완료');
+  assert.equal((await call('POST', '/api/accounting/inbox/PR-001/receive', a, {})).status, 409);
+  assert.equal((await ok('GET', '/api/accounting/inbox', other)).count, 0);
+  await ok('POST', '/api/reset', a, {});
+  st = await get(a); assert.equal(st.requests.length, 0); assert.equal(st.changes.length, 0);
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).count, 0);
 
-  const A = await ok(call('POST', '/api/demo-session', { sid: main, body: { scenario: 'A' } }));
-  const a = A.demo_session_id;
-  assert.notEqual(a, main);
-  assert.deepEqual(A.state.scenario.focus_ids, ['D-001', 'D-002', 'D-003']);
-  assert.deepEqual(A.state.source.agencies, raw.agencies.filter((x) => !['D-011', 'D-024', 'D-037'].includes(x.agency_id)), 'A의 상호·대표자·주소·계좌도 원본 그대로');
-  assert.deepEqual([A.state.source.agencies.length, A.state.source.rebates.length, A.state.source.deposits.length], [47, 222, 28]);
-  assert.ok(!A.state.checks.some((c) => c.unit_id === 'G-011'));
-  assert.equal(A.state.checks.filter((c) => c.mismatch).length, 0);
-  assert.equal(A.state.flags.length, 0);
-  assert.equal(A.state.review_items.filter((x) => !x.done).length, 0, 'A 확인 필요 0건은 필터 후 재계산 결과');
-  assert.equal((await call('POST', '/api/session', { body: { session_id: a } })).status, 403);
-  assert.equal((await call('POST', '/api/demo', { sid: a, body: { action: 'create' } })).status, 409);
-  let st = (await ok(call('POST', '/api/requests', { sid: a, body: { unit_ids: ['D-001', 'D-002', 'D-003'] } }))).state;
-  assert.deepEqual(st.requests.map((r) => [r.total_krw, r.required, r.status]), [[988932, '영업지원팀', '작성됨'], [799699, '영업지원팀', '작성됨'], [655149, '영업지원팀', '작성됨']]);
-  assert.equal((await act(a, 'PR-001', 'handoff')).status, 409, '승인 전 인계 차단');
-  st = (await ok(call('POST', '/api/requests/batch', { sid: a, body: { action: 'team_approve', request_ids: ['PR-001', 'PR-002', 'PR-003'] } }))).state;
-  assert.ok(st.requests.every((r) => r.status === '회계 인계'));
-  assert.equal(st.accounting.tasks.length, 3);
-  assert.equal((await act(a, 'PR-001', 'team_approve')).status, 409);
-  st = (await ok(call('POST', '/api/requests/batch', { sid: a, body: { action: 'mock_paid', request_ids: ['PR-001', 'PR-002', 'PR-003'] } }))).state;
-  assert.ok(st.requests.every((r) => r.status === '지급 처리 기록(모의)'));
-  assert.equal(sig(await state(main)), mainSig);
-  assert.equal(await records(main), mainRecords, 'A 처리 기록이 업무 작업공간에 섞이지 않음');
-
-  const B = await ok(call('POST', '/api/demo-session', { sid: main, body: { scenario: 'B' } }));
-  const b = B.demo_session_id;
-  assert.deepEqual(B.ended_previous, [a]);
-  assert.equal((await call('GET', '/api/state', { sid: a })).status, 410);
-  assert.equal((await act(a, 'PR-001', 'mock_paid')).status, 410);
-  assert.equal(B.state.requests.length, 0);
-  assert.equal(B.state.changes.length, 0);
-  assert.deepEqual(B.state.source.agencies, raw.agencies, 'B의 상호·대표자·주소·계좌 모두 원본 그대로');
-  assert.deepEqual(B.state.source.rebates.map((x) => x.rebate_amount_krw), raw.rebates.map((x) => x.rebate_amount_krw));
-  assert.equal(B.state.checks.find((c) => c.unit_id === 'D-034' && c.period_ym === '2026-06').total_krw, 1353657);
-  assert.equal(B.state.checks.find((c) => c.unit_id === 'D-041' && c.period_ym === '2026-06').total_krw, 902052);
-  st = (await ok(call('POST', '/api/requests', { sid: b, body: { unit_ids: ['D-034', 'D-041'] } }))).state;
-  assert.deepEqual(st.requests.map((r) => [r.unit_id, r.status]), [['D-034', '작성됨'], ['D-041', '작성됨']]);
-  assert.equal((await call('POST', '/api/demo-session', { sid: main, body: { scenario: 'C' } })).status, 409, '주소 변경 전 C 불가');
-  const ch = await ok(call('POST', '/api/changes', { sid: b, body: B.state.scenario.evidence_change }));
-  st = ch.state;
+  st = (await ok('POST', '/api/requests', a, { unit_ids: ['D-034', 'D-041'] })).state;
+  assert.deepEqual(st.requests.map((r) => r.required), ['영업지원팀', '영업지원팀']);
+  const change = { agency_id: 'D-041', field: 'address', new_value: '대전시 중앙로 260', effective_date: '2026-01-01', changed_by: '영업지원팀', reason: '시연용 주소 변경 가정' };
+  st = (await ok('POST', '/api/changes', a, change)).state;
   assert.deepEqual(st.groups.find((g) => g.group_id === 'G-034').members, ['D-034', 'D-041']);
-  assert.deepEqual(st.checks.filter((c) => c.unit_id === 'G-034' && c.mismatch).map((c) => c.period_ym), ['2026-01', '2026-02', '2026-03']);
-  assert.deepEqual([st.checks.find((c) => c.unit_id === 'G-034' && c.period_ym === '2026-06').total_krw, st.checks.find((c) => c.unit_id === 'G-034' && c.period_ym === '2026-06').required], [2255709, '영업임원']);
-  assert.deepEqual(ch.result.impact.rechecked, ['PR-001', 'PR-002']);
+  assert.equal(st.checks.find((c) => c.unit_id === 'G-034' && c.period_ym === '2026-06').total_krw, 2255709);
   assert.ok(st.requests.every((r) => r.status === '재검토 필요'));
-  assert.equal(st.source.agencies.find((x) => x.agency_id === 'D-041').address, '고양시 중앙로 128', '원자료 주소는 그대로');
-  assert.equal(st.agencies.find((x) => x.agency_id === 'D-041').address, '대전시 중앙로 260', '시연 세션에만 변경 적용');
-  assert.equal((await state(main)).agencies.find((x) => x.agency_id === 'D-041').address, '고양시 중앙로 128');
-  for (const id of ['PR-001', 'PR-002']) await ok(act(b, id, 'withdraw', { note: '관련자 합산으로 다시 작성' }));
-  st = (await ok(call('POST', '/api/requests', { sid: b, body: { unit_ids: ['G-034'] } }))).state;
-  assert.deepEqual([req(st, 'PR-003').status, req(st, 'PR-003').required, req(st, 'PR-003').evidence.length], ['소명 대기', '영업임원', 5]);
-  const beforeC = await records(b);
+  await goodAct(a, 'PR-001', 'withdraw', '판정 변경'); await goodAct(a, 'PR-002', 'withdraw', '판정 변경');
+  st = (await ok('POST', '/api/requests', a, { unit_ids: ['G-034'] })).state;
+  const req = st.requests.find((r) => r.unit_id === 'G-034');
+  assert.deepEqual([req.required, req.status], ['영업임원', '소명 대기']);
+  assert.equal((await act(a, req.request_id, 'submit_exec')).status, 409);
+  assert.equal((await call('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).status, 409);
+  for (const e of req.evidence) st = (await ok('PATCH', `/api/requests/${req.request_id}/evidence/${e.id}`, a, { status: '받음' })).state;
+  st = await goodAct(a, req.request_id, 'receive_reply', '자료 접수');
+  st = await goodAct(a, req.request_id, 'internal_review', '자료 확인');
+  st = await goodAct(a, req.request_id, 'submit_exec');
+  st = await goodAct(a, req.request_id, 'exec_reject', '주소 근거 재확인');
+  assert.equal(st.requests.find((r) => r.request_id === req.request_id).status, '반려');
+  assert.equal((await call('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).status, 409);
+  st = await goodAct(a, req.request_id, 'request_more', '보완 요청');
+  st = await goodAct(a, req.request_id, 'receive_reply', '보완 접수');
+  st = await goodAct(a, req.request_id, 'submit_exec');
+  st = await goodAct(a, req.request_id, 'exec_approve');
+  assert.equal(st.requests.find((r) => r.request_id === req.request_id).status, '승인');
+  st = await goodAct(a, req.request_id, 'handoff');
+  assert.equal((await call('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).status, 409, '사후 검토 전 ERP 차단');
+  st = (await ok('POST', `/api/requests/${req.request_id}/post-review`, a, { note: '과거 승인 사유 검토' })).state;
+  st = (await ok('POST', `/api/accounting/inbox/${req.request_id}/receive`, a, {})).state;
+  assert.equal(st.requests.find((r) => r.request_id === req.request_id).erp_receipt.status, '수신 완료');
+  assert.equal((await get(other)).changes.length, 0);
+  await ok('POST', '/api/requests', other, { unit_ids: ['D-034'] });
+  await goodAct(other, 'PR-001', 'team_approve');
+  await goodAct(other, 'PR-001', 'handoff');
+  await ok('POST', '/api/changes', other, change);
+  assert.equal((await call('POST', '/api/accounting/inbox/PR-001/receive', other, {})).status, 409, '인계 후 판정 변경 시 ERP 차단');
+  assert.equal((await ok('GET', '/api/accounting/inbox', a)).items.find((x) => x.request_id === req.request_id).receipt_status, '수신 완료');
 
-  const C = await ok(call('POST', '/api/demo-session', { sid: main, body: { scenario: 'C' } }));
-  assert.equal(C.demo_session_id, b, 'C는 B 세션 ID 유지');
-  assert.equal(C.state.scenario.id, 'C');
-  assert.equal(await records(b), beforeC, 'C 전환은 요청·이력을 바꾸지 않음');
-  assert.equal((await call('POST', '/api/session', { body: { session_id: b } })).status, 403);
-  assert.equal((await act(b, 'PR-003', 'submit_exec')).status, 409, '증빙 부족은 임원 상신 차단');
-  assert.equal((await act(b, 'PR-003', 'exec_approve')).status, 409);
-  assert.equal((await act(b, 'PR-003', 'handoff')).status, 409);
-  assert.equal((await ok(call('GET', '/api/accounting/inbox', { sid: b }))).count, 0);
-  const items = req(C.state, 'PR-003').evidence;
-  for (const e of items.slice(0, 4)) await ok(evidence(b, 'PR-003', e.id, '받음'));
-  st = (await ok(evidence(b, 'PR-003', items[4].id, '불충분'))).state;
-  assert.equal(req(st, 'PR-003').status, '소명 대기');
-  assert.equal((await act(b, 'PR-003', 'receive_reply', { note: '회신' })).status, 409, '불충분은 반려가 아닌 제출 차단');
-  st = (await ok(evidence(b, 'PR-003', items[4].id, '받음'))).state;
-  st = (await ok(act(b, 'PR-003', 'receive_reply', { note: '자료 접수(모의)' }))).state;
-  assert.equal(req(st, 'PR-003').status, '회신 확인');
-  st = (await ok(act(b, 'PR-003', 'submit_exec'))).state;
-  assert.equal(req(st, 'PR-003').status, '임원 승인 대기');
-  const beforeReject = st.review_items.filter((x) => !x.done).length;
-  st = (await ok(act(b, 'PR-003', 'exec_reject', { note: '주소 공유 근거를 다시 확인해 주세요' }))).state;
-  assert.equal(req(st, 'PR-003').status, '반려');
-  assert.equal(st.review_items.filter((x) => !x.done).length, beforeReject + 1, '반려가 확인 필요 건수에 반영');
-  assert.match(st.review_items.find((x) => x.kind === 'rejection').state, /주소 공유 근거/);
-  assert.equal(st.accounting.tasks.length, 0);
-  assert.equal((await act(b, 'PR-003', 'handoff')).status, 409, '반려는 인계 차단');
-  st = (await ok(act(b, 'PR-003', 'request_more', { note: '주소 공유 자료 보완 요청' }))).state;
-  assert.equal(req(st, 'PR-003').status, '소명 대기');
-  await ok(evidence(b, 'PR-003', items[4].id, '불충분'));
-  assert.equal((await act(b, 'PR-003', 'receive_reply', { note: '재회신' })).status, 409);
-  await ok(evidence(b, 'PR-003', items[4].id, '받음'));
-  await ok(act(b, 'PR-003', 'receive_reply', { note: '보완 자료 접수(모의)' }));
-  await ok(act(b, 'PR-003', 'internal_review', { note: '보완 자료 확인' }));
-  st = (await ok(act(b, 'PR-003', 'submit_exec'))).state;
-  assert.equal(req(st, 'PR-003').history.filter((h) => h.action === 'submit_exec').length, 2);
-  st = (await ok(act(b, 'PR-003', 'exec_approve'))).state;
-  assert.equal(req(st, 'PR-003').status, '회계 인계');
-  const inbox = await ok(call('GET', '/api/accounting/inbox', { sid: b }));
-  assert.deepEqual([inbox.count, inbox.scenario, inbox.items[0].unit_name, inbox.items[0].total_krw], [1, 'C', '한라인상사34·금강상사41', 2255709]);
-  st = (await ok(act(b, 'PR-003', 'mock_paid'))).state;
-  assert.equal(req(st, 'PR-003').status, '지급 처리 기록(모의)');
-  assert.equal((await act(b, 'PR-003', 'mock_paid')).status, 409, '중복 지급 기록 차단');
-  const bEvents = await dbRead('SELECT action, note FROM request_events WHERE session_id=$1 AND request_id=$2 ORDER BY id', [b, 'PR-003']);
-  assert.ok(bEvents.some((x) => x.action === 'exec_reject' && /주소 공유 근거/.test(x.note)));
-  assert.equal(bEvents.filter((x) => x.action === 'handoff').length, 1);
-  assert.equal((await dbRead('SELECT count(*)::int n FROM master_changes WHERE session_id=$1', [b]))[0].n, 1);
-  assert.equal((await dbRead('SELECT count(*)::int n FROM master_changes WHERE session_id=$1', [main]))[0].n, 0);
-  assert.equal(sig(await state(main)), mainSig);
-  assert.equal(await records(main), mainRecords, 'B/C 요청·변경·이벤트 내용과 행 수가 업무 세션에 섞이지 않음');
-  assert.equal(await srcRows(), src0, 'src_* 원자료 표 MD5 불변');
+  // 인계 후 판정 변경: 옛 승인은 재사용하지 않고 취소 후 최신 합산·승인으로 복구한다.
+  const recovery = (await ok('POST', '/api/session', null, {})).state.session_id;
+  st = (await ok('POST', '/api/requests', recovery, { unit_ids: ['D-034', 'D-041'] })).state;
+  const oldIds = st.requests.map((r) => r.request_id);
+  assert.deepEqual(st.requests.map((r) => r.required), ['영업지원팀', '영업지원팀']);
+  for (const id of oldIds) {
+    await goodAct(recovery, id, 'team_approve');
+    st = await goodAct(recovery, id, 'handoff');
+  }
+  assert.ok(st.requests.every((r) => r.status === '회계 인계'));
+  st = (await ok('POST', `/api/accounting/inbox/${oldIds[0]}/receive`, recovery, {})).state;
+  const originals = st.requests;
+  const oldEvents = await db('SELECT request_id, action, from_status, to_status, note FROM request_events WHERE session_id=$1 ORDER BY id', [recovery]);
+  st = (await ok('POST', '/api/changes', recovery, change)).state;
+  assert.ok(!st.requests.find((r) => r.request_id === oldIds[0]).allowed_actions.some((a) => a.action === 'mock_paid'), 'ERP 수신 후 판정 변경 시 지급 처리 행동 숨김');
+  assert.equal(st.changes[0].impact.notify_accounting.length, 2);
+  for (const id of oldIds) {
+    const old = st.requests.find((r) => r.request_id === id);
+    assert.equal(old.status, '회계 인계'); assert.ok(old.stale_reason);
+    assert.ok(st.changes[0].impact.notify_accounting.some((n) => n.startsWith(`${id}(`)));
+    const item = (await ok('GET', '/api/accounting/inbox', recovery)).items.find((x) => x.request_id === id);
+    assert.equal(item.stale_reason, old.stale_reason); assert.equal(item.can_receive, false);
+    assert.equal((await call('POST', `/api/accounting/inbox/${id}/receive`, recovery, {})).status, 409);
+    const paid = await act(recovery, id, 'mock_paid');
+    assert.equal(paid.status, 409); assert.equal(paid.data.error, 'RULE_BLOCKED');
+  }
+  const duplicate = (await ok('POST', '/api/requests', recovery, { unit_ids: ['G-034'] })).result;
+  assert.deepEqual(duplicate.created, []); assert.deepEqual(duplicate.skipped.map((x) => x.unit_id), ['G-034']);
+  for (const id of oldIds) {
+    st = await goodAct(recovery, id, 'acct_reject', '판정 변경으로 최신 승인 재요청');
+    const rejected = st.requests.find((r) => r.request_id === id);
+    assert.equal(rejected.status, '재검토 필요'); assert.equal(rejected.stale_reason, '');
+    assert.deepEqual(rejected.history.slice(-2).map((h) => [h.action, h.from, h.to]), [['acct_reject', '회계 인계', '반려'], ['flag_recheck', '반려', '재검토 필요']]);
+    assert.deepEqual((await db("SELECT action, from_status, to_status FROM request_events WHERE session_id=$1 AND request_id=$2 AND action IN ('handoff','acct_reject','flag_recheck') ORDER BY id", [recovery, id])).map((e) => [e.action, e.from_status, e.to_status]), [['handoff', '승인', '회계 인계'], ['acct_reject', '회계 인계', '반려'], ['flag_recheck', '반려', '재검토 필요']]);
+    for (const action of ['team_approve', 'submit_exec', 'handoff']) assert.equal((await act(recovery, id, action)).status, 409);
+    st = await goodAct(recovery, id, 'withdraw', '새 판정으로 다시 요청');
+    const cancelled = st.requests.find((r) => r.request_id === id);
+    const originalRequest = originals.find((r) => r.request_id === id);
+    assert.equal(cancelled.status, '취소'); assert.equal(cancelled.stale_reason, '');
+    assert.deepEqual(cancelled.history.slice(0, originalRequest.history.length), originalRequest.history);
+    assert.deepEqual(cancelled.payees, originalRequest.payees); assert.deepEqual(cancelled.erp_receipt, originalRequest.erp_receipt);
+    assert.equal((await db('SELECT count(*)::int n FROM request_rebates WHERE session_id=$1 AND request_id=$2 AND active', [recovery, id]))[0].n, 0);
+  }
+  assert.deepEqual((await db('SELECT request_id, action, from_status, to_status, note FROM request_events WHERE session_id=$1 ORDER BY id', [recovery])).slice(0, oldEvents.length), oldEvents);
+  st = (await ok('POST', '/api/requests', recovery, { unit_ids: ['G-034'] })).state;
+  const fresh = st.requests.find((r) => r.unit_id === 'G-034');
+  assert.deepEqual([fresh.required, fresh.total_krw, fresh.status, fresh.stale_reason], ['영업임원', 2255709, '소명 대기', '']);
+  assert.deepEqual(fresh.snapshot.agencies.map((x) => x.address), ['대전시 중앙로 260', '대전시 중앙로 260']);
+  assert.ok(fresh.evidence.length > 0);
+  for (const e of fresh.evidence) await ok('PATCH', `/api/requests/${fresh.request_id}/evidence/${e.id}`, recovery, { status: '받음' });
+  await goodAct(recovery, fresh.request_id, 'receive_reply', '최신 판정 증빙 접수');
+  assert.equal((await act(recovery, fresh.request_id, 'team_approve')).status, 409, '회신 후에도 팀 승인으로 우회 불가');
+  await goodAct(recovery, fresh.request_id, 'internal_review', '최신 증빙 검토 완료');
+  await goodAct(recovery, fresh.request_id, 'submit_exec');
+  await goodAct(recovery, fresh.request_id, 'exec_approve');
+  await goodAct(recovery, fresh.request_id, 'handoff');
+  await ok('POST', `/api/requests/${fresh.request_id}/post-review`, recovery, { note: '최신 합산 기준으로 과거 승인 검토' });
+  st = (await ok('POST', `/api/accounting/inbox/${fresh.request_id}/receive`, recovery, {})).state;
+  assert.equal(st.requests.find((r) => r.request_id === fresh.request_id).erp_receipt.status, '수신 완료');
+  for (const id of [...oldIds, fresh.request_id]) assert.equal((await call('POST', `/api/accounting/inbox/${id}/receive`, recovery, {})).status, 409);
 
-  const B2 = await ok(call('POST', '/api/demo-session', { sid: main, body: { scenario: 'B' } }));
-  assert.deepEqual(B2.ended_previous, [b]);
-  assert.equal(B2.state.requests.length, 0);
-  assert.equal(B2.state.changes.length, 0, '새 B는 이전 B/C 변경을 이어받지 않음');
-  assert.equal((await call('GET', '/api/state', { sid: b })).status, 410);
-  assert.equal((await act(b, 'PR-003', 'mock_paid')).status, 410);
-  await ok(call('POST', '/api/demo-session/end', { sid: B2.demo_session_id, body: {} }));
-  assert.equal((await call('GET', '/api/state', { sid: B2.demo_session_id })).status, 410);
-  assert.equal((await call('POST', '/api/session', { body: { session_id: B2.demo_session_id } })).status, 403);
-  assert.equal((await state(main)).groups.some((g) => g.group_id === 'G-011'), true, '업무 작업공간 원본 G-011 유지');
-  assert.equal(sig(await state(main)), mainSig);
-  assert.equal(await records(main), mainRecords);
-  assert.equal(await srcRows(), src0);
-  await stop(); log = ''; await start();
-  assert.equal((await call('GET', '/api/state', { sid: a })).status, 410);
-  assert.equal((await call('GET', '/api/state', { sid: b })).status, 410);
-  assert.equal(sig(await state(main)), mainSig);
-  console.log('test-scenario: A 정상·G-011 시연 제외, B 변경, B→C 반려·재상신, 세션 기록 격리, src_* MD5 불변 통과');
-} catch (e) {
-  console.error(log.slice(-2000));
-  throw e;
-} finally {
-  if (srv && srv.exitCode === null) await stop();
-}
+  const retry = (await ok('POST', '/api/session', null, {})).state.session_id;
+  assert.equal((await ok('GET', '/api/accounting/inbox', retry)).count, 0);
+  await ok('POST', '/api/requests', retry, { unit_ids: ['D-034'] });
+  await goodAct(retry, 'PR-001', 'team_approve'); await goodAct(retry, 'PR-001', 'handoff');
+  await ok('POST', '/api/changes', retry, change);
+  st = await goodAct(retry, 'PR-001', 'mock_failed', '회계 확인 실패');
+  assert.equal(st.requests[0].status, '지급 실패(모의)');
+  st = await goodAct(retry, 'PR-001', 'reprocess', '최신 승인 재요청');
+  assert.equal(st.requests[0].status, '재검토 필요');
+  assert.deepEqual(st.requests[0].history.slice(-2).map((h) => h.action), ['reprocess', 'flag_recheck']);
+  assert.equal(await srcHash(), original, '원자료 표 불변');
+  console.log('test-scenario: 업무 A·B/C, ERP 수신 게이트, 인계 후 판정 변경 복구·지급 차단·재처리, 이력 보존, 초기화, 세션 격리, 원자료 불변 OK');
+} finally { if (srv) { srv.kill(); await new Promise((r) => srv.once('exit', r)); } }

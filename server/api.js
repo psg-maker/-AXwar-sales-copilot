@@ -4,7 +4,6 @@ import { send, readJson, HttpError } from './http.js';
 import { query, tx } from './db.js';
 import * as W from './workflow.js';
 import * as Demo from './demo.js';
-import { SCENARIO_IDS } from './scenarios.js';
 import { buildFacts, ruleText, buildCatalog, composePlan, scopeProblem, parseScope } from '../public/explain.js';
 import { understand, withNames } from '../public/understand.js';
 import { explainWithLlm, llmConfigured, LLM_LIMITS } from './llm.js';
@@ -72,56 +71,25 @@ export async function handleApi(req, res, pathname) {
     }
 
     const sid = sessionId(req);
-
-    // 시연 시작: C는 B의 요청·변경 이력을 같은 세션에서 이어받는다.
-    if (m === 'POST' && pathname === '/api/demo-session') {
-      const body = await readJson(req);
-      allowOnly(body, ['scenario']);
-      if (!SCENARIO_IDS.includes(body.scenario)) throw new HttpError(400, 'BAD_INPUT', '시나리오는 A, B, C 중 하나입니다.');
-      const out = await tx(async (c) => {
-        const parent = await W.lockSession(c, sid);
-        if (parent.scenario) throw new HttpError(403, 'DEMO_NESTED', '시연 세션 안에서 다른 시연을 시작할 수 없습니다.');
-        if (body.scenario === 'C') {
-          const active = (await c.query('SELECT session_id, scenario FROM sessions WHERE parent_id = $1 AND ended_at IS NULL FOR UPDATE', [sid])).rows[0];
-          if (!active || !['B', 'C'].includes(active.scenario)) throw new HttpError(409, 'RULE_BLOCKED', '먼저 B 시연에서 주소를 변경하고 그룹 지급 요청을 작성하세요.');
-          const current = await W.compute(c, active.session_id);
-          if (!current.requests.some((r) => r.unit_id === 'G-034' && r.status === '소명 대기'))
-            throw new HttpError(409, 'RULE_BLOCKED', 'B 시연에서 관련자 그룹의 소명 대기 요청을 먼저 작성하세요.');
-          if (active.scenario === 'B') await c.query("UPDATE sessions SET scenario = 'C' WHERE session_id = $1", [active.session_id]);
-          return { demo_session_id: active.session_id, scenario: 'C', ended_previous: [], state: W.publicState(await W.compute(c, active.session_id), active.session_id) };
-        }
-        const ended = (await c.query('UPDATE sessions SET ended_at = now() WHERE parent_id = $1 AND ended_at IS NULL RETURNING session_id', [sid])).rows.map((x) => x.session_id);
-        const demoSid = randomUUID();
-        await c.query('INSERT INTO sessions (session_id, scenario, parent_id) VALUES ($1, $2, $3)', [demoSid, body.scenario, sid]);
-        return { demo_session_id: demoSid, scenario: body.scenario, ended_previous: ended, state: W.publicState(await W.compute(c, demoSid), demoSid) };
-      });
-      return send(res, 200, { ok: true, ...out });
-    }
-
-    if (m === 'POST' && pathname === '/api/demo-session/end') {
-      const body = await readJson(req);
-      allowOnly(body, []);
-      await tx(async (c) => {
-        const s = await W.lockSession(c, sid); // 이미 종료됐으면 410
-        if (!s.scenario) throw new HttpError(403, 'NOT_DEMO', '업무 작업공간은 종료할 수 없습니다.');
-        await c.query('UPDATE sessions SET ended_at = now() WHERE session_id = $1', [sid]);
-      });
-      return send(res, 200, { ok: true, ended: sid });
-    }
+    let mm;
 
     if (m === 'GET' && pathname === '/api/state') {
       const state = await tx(async (c) => { await W.lockSession(c, sid); return W.publicState(await W.compute(c, sid), sid); });
       return send(res, 200, { ok: true, state });
     }
 
-    // 가상 ERP 수신함(계약 docs/CONTRACT_ERP_SPLIT.md §1): 시연 세션의 회계 인계 이후 요청만 읽는다. 쓰기 없음.
+    // 현재 작업공간의 회계 인계 요청만 조회한다.
     if (m === 'GET' && pathname === '/api/accounting/inbox') {
       const out = await tx(async (c) => {
-        const ses = await W.lockSession(c, sid);
-        if (!ses.scenario) throw new HttpError(409, 'DEMO_ONLY', '가상 ERP 수신함은 시연 세션에서만 볼 수 있습니다.');
+        await W.lockSession(c, sid);
         return W.inbox(await W.compute(c, sid));
       });
       return send(res, 200, { ok: true, session_id: sid, server_time: new Date().toISOString(), ...out });
+    }
+    mm = pathname.match(/^\/api\/accounting\/inbox\/(PR-\d{3,})\/receive$/);
+    if (m === 'POST' && mm) {
+      const body = await readJson(req); allowOnly(body, []);
+      return await write(req, res, sid, body, (c) => W.receiveErp(c, sid, mm[1]));
     }
 
     if (m === 'POST' && pathname === '/api/requests') {
@@ -146,7 +114,7 @@ export async function handleApi(req, res, pathname) {
       return await write(req, res, sid, body, (c) => W.batch(c, sid, body.action, body.request_ids.map(String), str(body.note, 'note')));
     }
 
-    let mm = pathname.match(/^\/api\/requests\/(PR-\d{3,})\/actions$/);
+    mm = pathname.match(/^\/api\/requests\/(PR-\d{3,})\/actions$/);
     if (m === 'POST' && mm) {
       const body = await readJson(req);
       allowOnly(body, ['action', 'note', 'expected_version', 'cause']);
@@ -259,7 +227,6 @@ export async function handleApi(req, res, pathname) {
       allowOnly(body, ['action', 'dup_key', 'id', 'step', 'note']);
       if (typeof body.action !== 'string') throw new HttpError(400, 'BAD_INPUT', 'action이 필요합니다.');
       return await write(req, res, sid, body, async (c) => {
-        if ((await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario) throw new HttpError(409, 'RULE_BLOCKED', 'A/B/C 시연 세션에서는 입금 예정 비콘 시연을 쓸 수 없습니다.');
         return Demo.act(c, sid, body);
       });
     }
@@ -268,8 +235,6 @@ export async function handleApi(req, res, pathname) {
       const body = await readJson(req);
       allowOnly(body, []);
       return await write(req, res, sid, body, async (c) => {
-        // 시연 처리 이력은 보존한다: 시연 세션은 초기화 대신 종료(/api/demo-session/end)
-        if ((await c.query('SELECT scenario FROM sessions WHERE session_id = $1', [sid])).rows[0]?.scenario) throw new HttpError(409, 'RULE_BLOCKED', '시연 세션은 초기화하지 않고 종료합니다.');
         return W.resetSession(c, sid);
       });
     }
