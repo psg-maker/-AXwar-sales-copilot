@@ -9,3 +9,7 @@ node_modules/
 backups/
 
 .env.local
+# 2026-11-14 감사 후속: 게시 폴더 노출 방지
+public/data/
+public/~/
+~/

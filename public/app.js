@@ -47,6 +47,11 @@ const AS_OF = '2026-07-01';
 // 화면이 쓰는 값은 모두 서버가 rules.js로 확정한 상태(STATE)에서 온다. 브라우저는 그리기·입력만 한다(C2).
 let D, AG, G, CHECKS, FLAGS, STATE;
 const agency = (id) => AG.find((a) => a.agency_id === id);
+// 거래처 정보 표시: 작업공간 변경이 반영된 값이 원자료(D.agencies)와 다르면 원본 표지 대신 변경(모의) 표지와 원본 값을 함께 보인다.
+const srcField = (id, field, value) => {
+  const orig = D.agencies.find((x) => x.agency_id === id)?.[field];
+  return orig === value ? `${esc(value)} ${tag('src')}` : `${esc(value)} <span class="tag mock">변경(모의)</span> <span class="muted">· 원본: ${esc(orig ?? '없음')}</span>`;
+};
 
 // ---------- 서버 API ----------
 const SID_KEY = 'w07.session';
@@ -321,7 +326,7 @@ function home() {
     ...flagAgencies.map((id) => {
       const fs = FLAGS.filter((f) => f.agency_id === id);
       return card('warn', `${agn(id)} — 대금 회수(물건값) 입금 계좌 확인이 필요합니다`,
-        `<p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다. ${tag('src')}</p>
+        `<p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다. ${tag('derived')}</p>
         <p class="muted">장려금 지급 계좌와는 다른 개념입니다. 장려금을 받은 계좌로 단정하지는 않습니다.</p>
         <p class="next">다음 할 일: 소명을 요청할 때 이 입금 기록을 포함하세요.</p>`,
         `<a class="btn ghost" href="#/agency/${esc(id)}">거래처 확인</a> <a class="btn ghost" href="#/issues">근거 보기</a>`,
@@ -336,7 +341,7 @@ function home() {
     <p class="muted">이번 달은 2026년 6월분 장려금이며, 기준일은 ${AS_OF}로 가정합니다 ${tag('assume')}</p>
     <h2>6월 지급 대기</h2>
     <section class="summary" aria-label="6월 지급 대기 요약">
-      <div class="summary-total"><span class="muted">지급 대기 장려금</span><b>총 ${pending.length}건</b><span class="muted">${krw(pending.reduce((s, r) => s + won(r.rebate_amount_krw), 0))} ${tag('src')} · 승인 단위 ${now.length}개(관련 거래처는 묶어서 1개)</span></div>
+      <div class="summary-total"><span class="muted">지급 대기 장려금</span><b>총 ${pending.length}건</b><span class="muted">${krw(pending.reduce((s, r) => s + won(r.rebate_amount_krw), 0))} ${tag('derived')} · 승인 단위 ${now.length}개(관련 거래처는 묶어서 1개)</span></div>
       <div class="summary-split">
         <div><span class="muted">팀 승인 대상</span><b>남은 ${stats.teamRemaining}건</b><span class="muted">승인 처리 ${stats.teamProcessed}건 ${tag('derived')}</span></div>
         <div class="${stats.execRemaining ? 'warn' : ''}"><span class="muted">임원 승인 대상</span><b>남은 ${stats.execRemaining}건</b><span class="muted">승인 처리 ${stats.execProcessed}건 · ${krw(exec.reduce((s, c) => s + c.total_krw, 0))} ${tag('derived')}</span></div>
@@ -403,8 +408,8 @@ function agencyView(id) {
   return `<p><a href="#/agencies">← 1. 지급 대상 검토</a></p><h1>${esc(a.agency_name)}</h1>
     <div class="note pay-status"><b>6월 지급</b> ${req ? `지급 요청 ${esc(req.status)} · 필요 승인 ${esc(req.required)}` : due ? `아직 지급 요청 전 · ${g ? '묶음 ' : ''}합계 ${krw(due.total_krw)} · 필요 승인 ${esc(due.required)}` : '이번 달 지급 대기 없음'}
       ${req || due ? ` <a class="btn" href="#/payout/${esc(id)}">지급 요청에서 보기</a>` : ''}${g ? `<br><span class="muted">관련 거래처와 함께 처리됩니다.</span>` : ''}</div>
-    <dl class="kv"><dt>대표자</dt><dd>${esc(a.representative_name)} ${tag('src')}</dd><dt>주소</dt><dd>${esc(a.address)}</dd>
-      <dt>정산계좌</dt><dd>${esc(a.bank_account_no)}</dd><dt>사업자번호</dt><dd>${esc(a.business_reg_no)}</dd><dt>등록일</dt><dd>${esc(a.registered_date)}</dd>
+    <dl class="kv"><dt>대표자</dt><dd>${srcField(id, 'representative_name', a.representative_name)}</dd><dt>주소</dt><dd>${srcField(id, 'address', a.address)}</dd>
+      <dt>정산계좌</dt><dd>${srcField(id, 'bank_account_no', a.bank_account_no)}</dd><dt>사업자번호</dt><dd>${esc(a.business_reg_no)}</dd><dt>등록일</dt><dd>${esc(a.registered_date)}</dd>
       <dt>관련 거래처</dt><dd>${g ? `${agencyNames(g.members.filter((m) => m !== id))} ${tag('derived')}<br><span class="muted">${esc(linkReason(g.group_id))}</span>` : '없음'}</dd>
       <dt class="ref" data-ref="code">식별 코드</dt><dd>${codeNote(`거래처 ${id}`)}${g ? ` ${codeNote(`그룹 ${g.group_id}`)}` : ''}</dd></dl>
     <p><button id="mk-case" data-id="${esc(id)}">소명 요청 초안 만들기</button> <span class="muted">초안은 규칙 기반 템플릿 ${tag('mock')} · 담당자가 확인 후 저장</span></p>
@@ -482,7 +487,7 @@ function causeBlock() {
   const confirmed = loadReqs().filter((r) => r.cause).map((r) => `${esc(r.request_id)}: <b>${esc(r.cause.value)}</b> – ${esc(r.cause.note)}`);
   return `<h2>합산을 놓친 원인 ${confirmed.length ? '' : '<span class="pill warn">미확인</span>'}</h2>
     <p class="muted">원본 구조에서 확인되는 후보입니다. 소명 회신과 영업지원팀 내부 검토로 담당자가 확정합니다 ${tag('assume')}.</p>
-    <ul>${causeHints(D.agencies, D.rebates).map((h) => `<li><b>${esc(h.cause)}</b>: ${esc(h.evidence)} ${tag('src')}</li>`).join('')}</ul>
+    <ul>${causeHints(D.agencies, D.rebates).map((h) => `<li><b>${esc(h.cause)}</b>: ${esc(h.evidence)} ${tag('derived')}</li>`).join('')}</ul>
     ${confirmed.length ? `<p>담당자 확정: ${confirmed.join('<br>')}</p>` : ''}`;
 }
 function postReviewBlock() {
@@ -543,7 +548,7 @@ function issuesView() {
   const suspect = flagAgencies.map((id) => {
     const fs = FLAGS.filter((f) => f.agency_id === id);
     return `<div class="card"><h3>${agn(id)} — 대금 회수(물건값) 입금 계좌 확인이 필요합니다 <span class="pill warn">추가 확인 필요</span></h3>
-      <p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다(${fs.map((f) => esc(f.deposit_date)).join(', ')}). ${tag('src')}</p>
+      <p>등록된 계좌와 다른 계좌에서 물건값이 입금된 기록이 ${fs.length}건 있습니다(${fs.map((f) => esc(f.deposit_date)).join(', ')}). ${tag('derived')}</p>
       <p class="muted">물건값 입금 기록이므로 장려금을 받은 계좌로 단정하지는 않습니다.</p>
       <p class="next">다음 할 일: 아래 자료를 소명으로 요청하세요.</p><ul><li>입금 주체 확인 자료(누가 왜 다른 거래처 계좌로 보냈는지)</li><li>계좌 공유 사유 증빙</li></ul>
       <details data-key="iss-flag-${esc(id)}"><summary>계산 근거·원자료 보기</summary><p><b>탐지 근거</b> 물건값 회수 입금 계좌를 거래처의 등록 정산계좌(${esc(fs[0].registered_account || '미등록')})와 대조했습니다.<br>
@@ -567,7 +572,7 @@ function issuesView() {
     ${Q.length ? `<h3>자료 품질 확인 (규칙 밖 점검)</h3><ul>${Q.sort((a, b) => (a.level === b.level ? 0 : a.level === 'block' ? -1 : 1)).map((x) => `<li><span class="pill ${x.level === 'block' ? 'bad' : 'warn'}">${x.level === 'block' ? '판정 보류' : '표기 확인'}</span> <b>${esc(x.kind)}</b>: ${esc(x.text)}</li>`).join('')}</ul>` : ''}
     <h2>③ 원인·경위에 대한 미확인 가설</h2>
     ${mmUnits.length ? causeBlock() : '<p class="muted">규칙상 불일치가 없어 원인 가설이 없습니다.</p>'}
-    <p class="muted">원본 자료에 없는 정보 ${tag('src')}: 승인 당시 거래처 정보와 변경 이력, 관련 거래처·계좌 공유 소명 증빙, 관련자 합산액이 반영된 승인 요청 기록, 실제 장려금 수취계좌와 은행 처리 결과</p>
+    <p class="muted">원본 자료에 없는 정보 ${tag('assume')}: 승인 당시 거래처 정보와 변경 이력, 관련 거래처·계좌 공유 소명 증빙, 관련자 합산액이 반영된 승인 요청 기록, 실제 장려금 수취계좌와 은행 처리 결과</p>
     ${execNow.length ? `<h2>참고: 이번 달 임원 승인이 필요한 지급 대기 (이상 징후 아님)</h2>${execNow.map((u) => `<h3>${who(groupMembers(u))}</h3><p class="names">${agencyNames(groupMembers(u))}</p>${unitTable(u)}`).join('')}` : ''}
     <p><a class="btn" href="#/cases">소명 요청 관리로</a></p>`;
 }
