@@ -320,7 +320,7 @@ export async function batch(c, sid, action, requestIds, note) {
 
 const unitSummary = (s, ids) => [...new Set(ids.map((id) => {
   const u = s.checks.find((x) => x.period_ym === THIS_MONTH && x.members.includes(id));
-  return u ? `${u.unit_id}(${u.members.join('·')}) ${u.total_krw.toLocaleString('ko-KR')}원 → ${u.required}` : `${id} 6월 장려금 없음`;
+  return u ? `${u.members.map((m) => s.agencies.find((a) => a.agency_id === m)?.agency_name || m).join('·')} ${u.total_krw.toLocaleString('ko-KR')}원 → ${u.required}` : `${id} 6월 장려금 없음`;
 }))];
 
 // 거래처 정보 변경: 기록 → 재계산 → 판정이 바뀐 진행 중 요청은 재검토, 인계 이후는 회계 확인 표시, 소급분은 사후 검토(Q3).
