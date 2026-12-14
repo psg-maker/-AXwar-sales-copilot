@@ -431,3 +431,21 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .demo-menu[open] > summary { color: var(--ink); border-color: #98a2b3; }
 .demo-menu-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; align-items: stretch; gap: 8px; width: 220px; padding: 12px; background: var(--panel); border: 1px solid #98a2b3; border-radius: 8px; box-shadow: 0 8px 24px rgba(28, 35, 48, .16); }
 @media (max-width: 599px) { .top .erp-toolbar { width: 100%; } .top .erp-toolbar #erp-open { margin-left: auto; } .demo-menu-body { left: 0; right: auto; } }
+
+/* 증빙 표: 상태 선택칸이 가로 스크롤 밖으로 숨지 않게 폭 안에 맞춘다(좁은 화면은 행을 카드로 쌓는다) */
+.evidence-box .table-scroll { overflow-x: visible; }
+.evidence-box .table-scroll table { min-width: 0; width: 100%; table-layout: fixed; }
+.evidence-box .table-scroll th:nth-child(1) { width: 28%; }
+.evidence-box .table-scroll th:nth-child(3) { width: 104px; }
+.evidence-box .table-scroll th, .evidence-box .table-scroll td { overflow-wrap: anywhere; word-break: keep-all; vertical-align: top; }
+.evidence-box .table-scroll select { width: 100%; min-height: 40px; }
+@media (max-width: 599px) {
+  .evidence-box .table-scroll thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .evidence-box .table-scroll table, .evidence-box .table-scroll tbody { display: block; }
+  .evidence-box .table-scroll tr { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .evidence-box .table-scroll td { display: block; border: 0; padding: 0; }
+  .evidence-box .table-scroll td:nth-child(1) { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+  .evidence-box .table-scroll td:nth-child(2) { grid-column: 1; }
+  .evidence-box .table-scroll td:nth-child(3) { grid-column: 2; grid-row: 2; }
+}
+.home-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }

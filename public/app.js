@@ -357,7 +357,7 @@ function home() {
   const STEP_LABEL = { done: '완료', now: '진행', warn: '확인 필요', idle: '대기' };
   return `<h1>이번 달 할 일</h1>
     <p class="lead">6월 대리점 판매장려금을 검토하고 승인받아 회계팀에 전달합니다. 판정은 규칙이, 결정은 사람이, 설명은 AI가 합니다.</p>
-    <p><a class="btn" href="#/agencies">1. 지급 대상 검토 시작</a> <a href="#/completion">업무 절차 보기</a></p>
+    <p class="home-start"><a class="btn" href="#/agencies">1. 지급 대상 검토 시작</a> <a href="#/completion">업무 절차 보기</a></p>
     <p class="muted">기준일 ${AS_OF} ${tag('assume')}</p>
     <h2>먼저 처리할 일</h2>
     ${todos.filter(Boolean).join('') || '<p>먼저 처리할 항목이 없습니다. <a href="#/payout">승인과 회계 전달</a>에서 수신과 처리 결과를 확인하세요.</p>'}
@@ -620,7 +620,7 @@ function evidenceBox(r) {
   const target = r.members.find((m) => r.snapshot.deposit_flags.some((f) => f.agency_id === m)) || r.members[0];
   return `<div class="note evidence-box"><b>소명 대기</b> — 필수 증빙을 모두 받아야 보류가 풀립니다(${r.evidence.length - left}/${r.evidence.length} 받음) ${tag('assume')}
    , <a href="#/draft/${esc(target)}">${esc(nameOf(target))} 소명 요청서 만들기</a>
-    <div class="table-scroll" tabindex="0" role="region" aria-label="소명 필수 증빙 접수 상태, 가로 스크롤"><table><thead><tr><th>정황</th><th>필수 증빙</th><th>상태</th></tr></thead><tbody>
+    <div class="table-scroll" tabindex="0" role="region" aria-label="소명 필수 증빙 접수 상태"><table><thead><tr><th>정황</th><th>필수 증빙</th><th>상태</th></tr></thead><tbody>
     ${r.evidence.map((e) => `<tr><td>${{ address: '주소 공유', account: '계좌 공유', rep: '대표자 동일', deposit: '대금 회수계좌 정황', past: '승인 근거 미확인(위반 확정 아님)' }[e.kind]}</td><td>${esc(e.label)}</td>
       <td><label class="sr" for="ev-${esc(r.request_id)}-${e.id}">상태</label><select id="ev-${esc(r.request_id)}-${e.id}" data-ev="${e.id}" data-ev-req="${esc(r.request_id)}">${EVIDENCE_STATUS.map((st) => `<option ${st === e.status ? 'selected' : ''}>${st}</option>`).join('')}</select></td></tr>`).join('')}
     </tbody></table></div>
@@ -849,6 +849,11 @@ document.addEventListener('click', (e) => {
   if (t.dataset.ask) { setCopilot(true, true); ask(t.dataset.ask); }
   if (t.dataset.retry) startSession();
   if (t.dataset.create || t.dataset.bulk) { PAYOUT_TAB = 'active'; PAYOUT_SEL = ''; } // 요청을 만들면 진행 중 탭에서 바로 보이게
+  if ((t.dataset.create || t.dataset.bulk) && location.hash.startsWith('#/payout')) {
+    // 만든 요청이 보이도록 처리 후 상태 탭으로 올린다(목록 아래쪽에서 눌렀어도 결과가 바로 보이게)
+    const toTabs = () => document.querySelector('.ptabs')?.scrollIntoView({ block: 'start' });
+    setTimeout(function wait(n = 0) { if (busy && n < 40) setTimeout(() => wait(n + 1), 100); else toTabs(); }, 50);
+  }
   if (t.dataset.create) run(t, () => post('/api/requests', { unit_ids: [t.dataset.create] }), (r) => (r.created.length ? `${r.created.join(', ')} 요청을 만들었습니다.` : r.skipped.map((x) => x.reason).join(' ')));
   if (t.dataset.bulk) run(t, () => post('/api/requests', { bulk: 'team' }), (r) => `팀 자체 승인 대상 지급 요청 ${r.created.length}개를 만들었습니다. 승인은 담당자가 직접 합니다.`);
   const batchOf = (action, sts, extra = () => true) => loadReqs().filter((r) => sts.includes(r.status) && extra(r)).map((r) => r.request_id);
