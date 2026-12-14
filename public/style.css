@@ -94,6 +94,7 @@ abbr { text-decoration: underline dotted; cursor: help; }
 .stat.total { border-color: #98a2b3; border-width: 2px; }
 .stat.warn { border-left: 4px solid var(--warn); }
 .stat .sub { display: block; margin-top: 4px; }
+.stat > .tag { align-self: flex-start; width: max-content; margin-top: 6px; } /* 통계 카드가 세로 flex일 때 표지가 카드 폭만큼 늘어나지 않게 */
 
 table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
