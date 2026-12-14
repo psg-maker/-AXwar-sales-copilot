@@ -37,7 +37,7 @@ function setTab(erp, focus = false) {
   if (focus) (erp ? erpTab : salesTab).focus();
 }
 panel.addEventListener('click', (event) => {
-  if (event.target.closest('[data-sales-return]')) {
+  if (event.target.closest('[data-sales-return], [data-review-return]')) {
     setTab(false);
     $('#view').focus();
   }
@@ -66,7 +66,9 @@ function render(items) {
     <p><b>합산액</b> ${money(x.total_krw)}, <b>필요 승인</b> ${esc(x.required)}</p><p><b>상태</b> ${esc(x.status)}, <b>ERP ${esc(x.receipt_status)}</b> ${x.received_at ? `<b>수신 시각</b> ${esc(String(x.received_at).replace('T', ' ').slice(0, 16))}` : ''}, <b>인계 시각</b> ${esc(String(x.handed_off_at).replace('T', ' ').slice(0, 16))}</p>
     ${x.stale_reason ? '<p class="note warn">판정 변경으로 수신 불가, 영업지원팀 재요청 필요</p>' : ''}
     ${x.account_recheck ? '<p class="note warn">인계 뒤 정산계좌 정황 발생으로 수신 불가, 회계 반려 후 재확인 필요</p>' : ''}
-    ${x.review_open ? '<p class="note warn">소명 또는 사후 검토 미해결로 수신 불가, 영업지원팀 처리 필요</p>' : ''}
+    ${x.review_open ? (window.W07.needsPostReview(x.request_id)
+      ? `<p class="note warn">ERP 수신 불가 — <a href="#/issues/${esc(x.request_id)}" data-review-return>2. 확인과 소명 요청</a>에서 ‘과거 승인권한 불일치’ 항목에 사후 검토 근거를 기록하세요.</p>`
+      : '<p class="note warn">ERP 수신 불가 — <a href="#/issues" data-review-return>2. 확인과 소명 요청</a>에서 미해결 항목을 확인하세요.</p>') : ''}
     ${x.account_check_note ? `<p><b>인계 전 계좌 확인</b> ${esc(x.account_check_note)}</p>` : ''}
     ${x.can_receive ? `<p><button type="button" data-receive="${esc(x.request_id)}">ERP 수신 완료 기록</button></p>` : ''}
     <p>수취 내역</p><div class="erp-table-wrap"><table><thead><tr><th>상호</th><th class="ref" data-ref="code">장려금</th><th class="num">금액</th><th>지급 예정 계좌(요청 당시 등록 정산계좌)</th></tr></thead><tbody>${x.payees.map((p) => `<tr><td>${esc(p.name)} <span class="ref" data-ref="code">${esc(p.agency_id)}</span></td><td class="ref" data-ref="code">${esc(p.rebate_id)}</td><td class="num">${money(p.amount_krw)}</td><td>${esc(p.account)}</td></tr>`).join('')}</tbody></table></div></article>`).join('') : '<p>아직 인계된 요청이 없습니다. 영업지원에서 승인과 계좌 확인을 마치면 여기에 표시됩니다.</p>';

@@ -449,3 +449,20 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .evidence-box .table-scroll td:nth-child(3) { grid-column: 2; grid-row: 2; }
 }
 .home-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+
+@media (max-width: 599px) {
+  .payout-open { overflow: visible; }
+  .payout-open table, .payout-open tbody { display: block; min-width: 0; border: 0; background: transparent; }
+  .payout-open thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .payout-open tr { display: grid; grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 8px; margin-bottom: 12px; border: 1px solid var(--line); border-radius: 8px; }
+  .payout-open tr:not(.warn) { background: var(--panel); }
+  .payout-open tr.warn { background: var(--warn-bg); }
+  .payout-open tr[data-unit].is-target td { outline: none; }
+  main .payout-open td { display: block; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; white-space: normal; }
+  .payout-open td:first-child { font-weight: 700; }
+  .payout-open td::before { color: var(--muted); }
+  .payout-open td:nth-child(2)::before { content: "합계 "; }
+  .payout-open td:nth-child(3)::before { content: "필요 승인 "; }
+  .payout-open td:nth-child(4)::before { content: "확인할 정황 "; }
+  .payout-open button[data-create] { width: 100%; white-space: nowrap; }
+}
