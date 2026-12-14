@@ -72,13 +72,13 @@ try {
     assert.match(rendered.home, title);
     return { state, ...rendered };
   };
-  const before = await checkProgress([40, 0, 0, 0], /임원 승인 필요 · 다음: 지급 요청 만들기/);
+  const before = await checkProgress([40, 0, 0, 0], /임원 승인 필요, 다음은 지급 요청 만들기/);
   assert.equal((before.agencies.match(/data-unit="G-011"/g) || []).length, 1, '관련자 그룹은 상위 행 하나');
   assert.match(before.agencies, /<tbody>\s*<tr[^>]*data-unit="G-011"/, '관련자 그룹을 맨 위에 표시');
   assert.doesNotMatch(before.draft, /\b(D|G|PR|DP|RB|CH|CS)-\d+/, '소명 초안은 내부 코드 대신 상호를 사용');
   assert.match(before.cases, /성일상사24 소명 요청서 작성해 줘/, '따라 입력할 질문도 상호 사용');
   assert.doesNotMatch(before.payout, /과거 (?:승인 )?불일치/, '승인 화면도 위반 확정으로 오해할 용어를 사용하지 않음');
-  assert.match(before.draftView, /소명 요청 초안 · 성일상사24/, '코드 숨김 후에도 초안 제목에 거래처 식별 가능');
+  assert.match(before.draftView, /성일상사24 소명 요청 초안/, '코드 숨김 후에도 초안 제목에 거래처 식별 가능');
   assert.match(before.search, /금강상사11/); assert.match(before.search, /대륙상사37/);
   assert.match(before.agencies, /관련 거래처 3곳/);
   assert.match(before.agencies, /6월 합계 <b>3,888,097원/);
@@ -105,7 +105,7 @@ try {
   await goodAct(progress, groupRequest.request_id, 'submit_exec');
   await checkProgress([0, 38, 37, 0], /임원 회신 대기/);
   await goodAct(progress, groupRequest.request_id, 'exec_reject', '보완 필요');
-  await checkProgress([0, 38, 37, 0], /반려 · 보완 필요/);
+  await checkProgress([0, 38, 37, 0], /반려 후 보완 필요/);
   await goodAct(progress, groupRequest.request_id, 'request_more', '추가 증빙');
   await checkProgress([0, 38, 37, 1], /소명 증빙 접수 중/);
   await goodAct(progress, groupRequest.request_id, 'receive_reply', '보완 접수');
