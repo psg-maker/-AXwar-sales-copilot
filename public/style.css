@@ -353,3 +353,64 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .stats { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); }
   .stat { word-break: keep-all; overflow-wrap: normal; }
 }
+
+/* 4차 UX(2026-12): 홈 안내와 한눈에 보기, 6단계 진행, 승인 화면 상태 탭과 분할 화면 */
+.intro { display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; margin: 8px 0 14px; padding: 18px 22px; border-radius: 10px; background: #123d34; color: #fff; }
+.intro > div:first-child { flex: 1 1 420px; min-width: 0; }
+.intro p { margin: 0; }
+.intro-kicker { font-size: 13px; color: #a8d9c6; }
+.intro-title { font-size: 17px; font-weight: 700; line-height: 1.5; margin-top: 2px !important; }
+.intro-sub { font-size: 14px; color: #d3e9e0; margin-top: 4px !important; }
+.intro-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.intro .btn { background: #fff; color: #123d34; border-color: #fff; }
+.intro button.ghost { background: transparent; color: #fff; border-color: #6f9c8f; }
+.intro :focus-visible { outline-color: #fff; }
+.brief { margin: 14px 0 4px; padding: 18px 20px; background: var(--panel); border: 1px solid #bfdcd6; border-radius: 10px; }
+.brief-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.brief-text { margin: 8px 0 12px; font-size: 16px; line-height: 1.75; max-width: 72ch; }
+.brief-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.step { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 8px; border: 1px dashed #b8c0c8; background: var(--panel); min-width: 0; }
+.step-no { font-size: 12px; color: var(--muted); word-break: keep-all; }
+.step b { font-size: 15px; }
+.step-sub { font-size: 12px; color: var(--muted); word-break: keep-all; }
+.step.done { border: 1px solid #bfe3c8; background: var(--ok-bg); }
+.step.done b, .step.done .step-no, .step.done .step-sub { color: var(--ok); }
+.step.now { border: 2px solid var(--accent); }
+.step.now b { color: var(--accent); }
+.step.warn { border: 1px solid #e7b77d; background: var(--warn-bg); }
+.step.warn b, .step.warn .step-no, .step.warn .step-sub { color: var(--warn); }
+.ptabs { display: flex; flex-wrap: wrap; gap: 2px; margin: 12px 0 16px; border-bottom: 1px solid var(--line); }
+.ptab { background: transparent; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0; padding: 10px 14px; min-height: 44px; margin-bottom: -1px; }
+.ptab[aria-selected="true"] { color: var(--ink); font-weight: 700; border-bottom-color: var(--accent); }
+.ptab-n { display: inline-block; min-width: 1.6em; padding: 0 6px; border-radius: 999px; background: #eef1f4; color: #46515e; font-size: 12px; text-align: center; }
+.ptab[aria-selected="true"] .ptab-n { background: #e1efec; color: var(--accent); }
+.pwrap { container-type: inline-size; }
+.psplit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.plist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow: auto; }
+.pitem { width: 100%; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; }
+.pitem:hover { border-color: #98a2b3; }
+.pitem[aria-pressed="true"] { border: 2px solid var(--accent); padding: 11px 13px; }
+.pitem-title { font-weight: 700; }
+.pitem-sub { font-size: 13px; color: var(--muted); }
+.pitem-warn { color: var(--warn); }
+.pdetail .request-card { margin: 0; }
+.pdetail:focus { outline: none; }
+.pstats { margin-top: 24px; }
+@container (min-width: 760px) {
+  .psplit { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
+  .plist { position: sticky; top: 0; }
+}
+@media (max-width: 1099px) { .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 599px) {
+  .intro { padding: 14px 16px; }
+  .intro-title { font-size: 16px; }
+  .intro-actions, .brief-actions { width: 100%; }
+  .intro-actions > *, .brief-actions > * { flex: 1 1 auto; text-align: center; }
+  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .brief { padding: 14px; }
+  .brief-text { font-size: 15px; }
+  .ptabs { flex-wrap: nowrap; overflow-x: auto; }
+  .ptab { flex: 0 0 auto; padding: 10px 10px; }
+  .plist { max-height: none; }
+}
