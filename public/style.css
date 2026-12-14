@@ -463,6 +463,114 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .payout-open td::before { color: var(--muted); }
   .payout-open td:nth-child(2)::before { content: "합계 "; }
   .payout-open td:nth-child(3)::before { content: "필요 승인 "; }
-  .payout-open td:nth-child(4)::before { content: "확인할 정황 "; }
+  .payout-open td:nth-child(4)::before { content: "확인할 사항 "; }
   .payout-open button[data-create] { width: 100%; white-space: nowrap; }
 }
+
+/* 월 마감 목록과 현재 작업 */
+.month, .month-details { max-width: 760px; margin-inline: auto; }
+.month { padding: 28px 32px; background: white; border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: 8px; }
+.month-label, .month h1 strong { color: var(--accent); font-weight: 700; }
+.month-label { margin: 0 0 8px; }
+.month h1 { font-size: clamp(23px, 2vw, 30px); }
+.month p { font-size: 14px; word-break: keep-all; }
+.month p:last-child { margin-bottom: 0; }
+.next-line, .continue { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: 14px; }
+.checklist { list-style: none; padding: 0; margin: 24px 0 16px; border-top: 1px solid var(--line); }
+.checklist li { position: relative; display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 0 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.checklist li > span { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #aebfbc; border-radius: 50%; color: var(--accent); font-weight: 700; }
+.checklist .checked > span { background: var(--ok-bg); border-color: transparent; }
+.checklist li:hover { background: #f4f9f8; }
+.checklist a, .checklist button { color: var(--ink); text-align: left; text-decoration: none; padding: 0; background: transparent; border: none; font-size: 16px; font-weight: 700; }
+.checklist :is(a,button)::after { content: ""; position: absolute; inset: 0; }
+.checklist small, .checked a, .checked button { color: var(--muted); }
+.month-details { padding: 8px 0; font-size: 14px; }
+summary { cursor: pointer; color: var(--accent); }
+#view :is(.btn,button):not(.primary,.term-tip,.ptab,.pitem,.checklist button), .erp-item button:not(.primary), #erp-open, #cp-toggle {
+  background: white; color: var(--accent); border-color: #96b5b2;
+}
+#view .primary, .erp-item .primary { background: var(--accent); color: white; font-size: 16px; padding: 11px 18px; font-weight: 700; text-decoration: none; border: 0; border-radius: 6px; display: inline-block; }
+#view .primary:hover, .erp-item .primary:hover { background: #10554f; }
+#view .note.warn { background: var(--warn-bg); border-color: #ecd0ac; margin: 10px 0; }
+.notice .btn { margin-inline: 8px; }
+.request-actions:empty { display: none; }
+.request-card details { margin-block: 8px; }
+#action-note { width: min(420px, 92vw); border: 0; border-radius: 12px; padding: 22px; color: var(--ink); }
+#action-note::backdrop { background: #10252680; }
+#action-note label { font-size: 18px; font-weight: bold; }
+#action-field { display: block; margin: 12px 0; min-height: 110px; width: 100%; }
+#mobile-menu { display: none; }
+@media (max-width: 899px) {
+  .top { height: 56px; flex-wrap: nowrap; justify-content: space-between; gap: 4px; padding: 6px 12px; position: relative; z-index: 32; }
+  .top .brand { display: none; }
+  .mobile-tabs button, .mobile-tabs button[aria-selected="true"] { background: white; color: var(--ink); border-color: var(--line); }
+  .mobile-tabs button[aria-selected="true"] { border-bottom: 3px solid var(--accent); font-weight: bold; }
+  .evidence-box [data-next-evidence] { width: 100%; margin-top: 6px; }
+  #view .request-card .note, .erp-item { word-break: keep-all; overflow-wrap: anywhere; }
+  .erp-item h3 { word-break: normal; }
+  #view .checklist li { min-height: 56px; }
+  .checklist li button { position: static; }
+  .checklist li :is(a,button)::after { min-height: 44px; }
+  .top .erp-toolbar, #menu-toggle { width: auto; }
+  #menu-toggle { border-radius: 6px; padding: 6px 12px; }
+  #menu-toggle[aria-expanded="true"] + #mobile-menu { position: absolute; inset: 55px 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-y: auto; max-height: calc(100dvh - 56px); padding: 12px; background: white; box-shadow: 0 10px 20px #10252626; }
+  #mobile-menu .side { display: grid; grid-template-columns: 1fr; gap: 0; padding: 6px; }
+  #mobile-menu .side-heading, #mobile-menu small { display: none; }
+  #mobile-menu .demo-menu-body { position: static; width: auto; box-shadow: none; }
+  #mobile-menu #conn { justify-self: start; }
+  body.cp-closed { padding-bottom: calc(56px + env(safe-area-inset-bottom)); }
+  body.cp-closed #cp-toggle { bottom: 0; left: 0; right: 0; width: 100%; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); }
+  html { scroll-padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  body.erp-split .workspace { overflow: visible; }
+  body.erp-split .erp { min-height: 0; }
+  body :is(button, .btn, input:not([type="checkbox"]), select, summary, .demo-opt, label:has(input[type="checkbox"]), .side a, .cp-chips button, .evidence-box select), #refs-toggle, #view a, .erp a, .copilot a {
+    min-height: 44px; min-width: 44px;
+  }
+  #view a, .erp a, .copilot a { display: inline-flex; align-items: center; max-width: 100%; }
+  #view .checklist a, #view .checklist button { min-height: 0; }
+  .month { padding: 16px; }
+  .month h1 { word-break: keep-all; letter-spacing: -1px; }
+  .checklist li { grid-template-columns: 30px 1fr; gap: 0 10px; }
+  .checklist li span { grid-row: 1 / 3; }
+  .checklist small { grid-column: 2; }
+  .checklist li :is(a,button) { font-size: 15px; }
+  .month-details, .request-card, .erp-item, .todo, .card, #view, .note { overflow-wrap: anywhere; min-width: 0; }
+  .ptabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .ptab { padding: 8px 2px; }
+  .plist { max-height: 232px; }
+  .notice { padding: 8px; }
+  #view :is(input, textarea, select) { max-width: 100%; font-size: 16px; }
+  #view #draft { min-height: 48dvh; }
+}
+@media (max-width: 599px) {
+  .table-scroll, .erp-table-wrap { overflow: visible; }
+  :is(.table-scroll:not(.payout-open), .erp-table-wrap) :is(table,tbody) { display: block; width: 100%; min-width: 0; background: transparent; border: 0; }
+  :is(.table-scroll,.erp-table-wrap) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  :is(.table-scroll:not(.payout-open),.erp-table-wrap) tr { display: block; margin-bottom: 10px; padding: 10px; border: 1px solid var(--line); background: white; border-radius: 6px; }
+  :is(.table-scroll:not(.payout-open),.erp-table-wrap) tr td { display: block; padding: 4px; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
+  :is(.table-scroll:not(.payout-open),.erp-table-wrap) td[data-heading]:not([data-heading=""])::before { content: attr(data-heading) " "; color: var(--muted); font-size: 13px; margin-right: 5px; }
+  .erp-table-wrap td:last-child::before { display: block; }
+  .evidence-box .table-scroll select { min-height: 44px; }
+  .table-scroll .facts caption { display: block; }
+}
+
+@media (max-width: 899px) {
+  .plist:has(> li:only-child) { max-height: none; }
+  .plist { scroll-padding-block: 8px; }
+  .plist li > div { padding: 8px; font-size: 14px; }
+  .notice .btn { margin: 4px 0; }
+  #view .ptabs { margin-top: 6px; }
+  #view .primary { text-align: center; }
+  #view .request-actions button { flex-grow: 1; }
+  #view .request-actions .primary { flex-basis: 100%; order: -1; }
+}
+#view:focus { outline: 0; }
+#view .request-card.is-target { outline: none; }
+#view .request-card { border-left-color: var(--accent); }
+#view .request-card.bad { border-left-color: var(--warn); }
+#view .request-state { gap: 6px 12px; }
+.erp-content > .primary { display: inline-block; padding: 10px 14px; color: #fff; background: var(--accent); border-radius: 6px; text-decoration: none; }
+.erp-content > details { margin-top: 14px; }
+.erp-item h3 { margin-top: 0; }
+.erp-item details { font-size: 14px; }
+.erp-item [data-receive] { width: 100%; }

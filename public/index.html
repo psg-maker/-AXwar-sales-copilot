@@ -8,6 +8,8 @@
   </head>
   <body>
     <header class="top">
+      <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="mobile-menu">업무 메뉴</button>
+      <div id="mobile-menu"></div>
       <a class="brand" href="#/">영업지원 코파일럿</a>
       <span class="muted">Corevia Cosmetics, 대리점 <button type="button" class="term-tip" data-term="판매장려금">판매장려금</button>, 기준일 2026-07-01 <span class="tag assume" title="가상기업 기준일. 실제 오늘 날짜가 아닙니다.">가정</span></span>
       <span id="conn" class="conn wait" role="status">서버 연결 중…</span>
@@ -20,7 +22,7 @@
     </div>
     <div class="workspace">
     <div class="layout" id="sales-panel" role="tabpanel" aria-labelledby="sales-tab">
-      <button type="button" id="menu-toggle" aria-expanded="false" aria-controls="sales-menu">업무 메뉴</button>
+
       <nav id="sales-menu" class="side" aria-label="메뉴">
         <p class="side-heading">이번 달 업무</p>
         <a href="#/">이번 달 할 일</a>
@@ -61,6 +63,14 @@
     <aside id="erp-panel" class="erp" aria-label="가상 ERP, 회계팀" hidden></aside>
     </div>
     <button type="button" id="cp-toggle" aria-controls="copilot" aria-expanded="false">AI 코파일럿</button>
+    <dialog id="action-note" aria-labelledby="action-label">
+      <form method="dialog">
+        <label id="action-label" for="action-field"></label>
+        <textarea id="action-field" required autofocus></textarea>
+        <button value="save">기록</button> <button class="ghost" value="cancel" formnovalidate>취소</button>
+      </form>
+    </dialog>
+    <script type="module" src="layout.js"></script>
     <script type="module" src="app.js"></script>
     <script type="module" src="erp.js"></script>
     <script type="module" src="demo.js"></script>
