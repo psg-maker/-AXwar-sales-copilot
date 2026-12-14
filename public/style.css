@@ -574,3 +574,8 @@ summary { cursor: pointer; color: var(--accent); }
 .erp-item h3 { margin-top: 0; }
 .erp-item details { font-size: 14px; }
 .erp-item [data-receive] { width: 100%; }
+
+/* 홈 카드 하단: 시연용 간소화 범위 안내 */
+.scope-note { margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--mock-bg); border: 1px solid #d9cee9; font-size: 14px; line-height: 1.6; }
+.scope-note b { color: #3e2a78; }
+.scope-note p { margin: 4px 0 0; color: #4a4458; }
