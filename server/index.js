@@ -11,6 +11,10 @@ import { checkModel, modelCheck, llmRuntime } from './llm.js';
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
 let ready = false; // DB 준비 여부(/healthz는 이것과 무관하게 응답)
+let markReady;
+const readyPromise = new Promise((r) => { markReady = r; });
+// 막 기동한 직후의 요청은 바로 503을 주지 않고 DB 준비를 기다린다(최대 25초)
+const waitReady = () => ready || Promise.race([readyPromise.then(() => true), new Promise((r) => setTimeout(() => r(false), 25000))]);
 
 async function serveStatic(req, res) {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -36,7 +40,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, db && ready ? 200 : 503, { ok: db && ready, db, ready, dataset: meta.dataset || null, first_boot_at: meta.first_boot_at || null, boot_count: Number(meta.boot_count) || null, llm_configured: Boolean(process.env.LLM_API_KEY && process.env.LLM_MODEL && process.env.LLM_BASE_URL), llm_model: process.env.LLM_MODEL || null, llm_model_check: modelCheck, llm_temperature: llmRuntime.temperature });
     }
     if (pathname.startsWith('/api/')) {
-      if (!ready) return send(res, 503, { error: 'NOT_READY', reason: '서버가 준비 중입니다. 잠시 후 다시 시도해 주세요.' });
+      if (!(await waitReady())) return send(res, 503, { error: 'NOT_READY', reason: '서버가 준비 중입니다. 잠시 후 다시 시도해 주세요.' });
       return await handleApi(req, res, pathname);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'method not allowed');
@@ -56,6 +60,7 @@ checkModel().then(() => console.log('llm model check:', modelCheck.status, model
   try {
     const r = await migrateAndSeed();
     ready = true;
+    markReady(true);
     console.log('db ready', r);
   } catch (e) {
     console.error('db not ready:', e.message);

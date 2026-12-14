@@ -1,8 +1,9 @@
 // PostgreSQL 연결·트랜잭션·시작 시 스키마 적용과 원본 적재.
 import pg from 'pg';
 import { readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
-const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 5000 });
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 15000 }) // 잠든 Neon이 깨어나는 시간을 기다린다;
 pool.on('error', (e) => console.error('pg pool error:', e.message)); // 유휴 연결 오류로 프로세스가 죽지 않게
 
 export const query = (text, params) => pool.query(text, params);
@@ -36,19 +37,31 @@ export function dataFile() {
 
 export async function migrateAndSeed() {
   await query(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  const d = JSON.parse(readFileSync(dataFile(), 'utf8'));
+  const raw = readFileSync(dataFile(), 'utf8');
+  const d = JSON.parse(raw);
+  const hash = createHash('sha256').update(raw).digest('hex');
+  // 서버리스는 요청이 없으면 내려갔다가 다시 뜨므로 기동이 잦다. 원본 파일이 그대로면 다시 적재하지 않는다
+  // (매번 TRUNCATE·재적재를 하면 먼 DB에서 기동이 수 초 걸리고, 그동안 화면 요청이 실패했다).
+  const same = await query(`SELECT 1 FROM app_meta WHERE key = 'source_hash' AND value = $1`, [hash]);
+  const counts = await query('SELECT (SELECT count(*) FROM src_agencies)::int a, (SELECT count(*) FROM src_rebates)::int r, (SELECT count(*) FROM src_deposits)::int p');
+  const c0 = counts.rows[0];
+  if (same.rowCount && c0.a === d.agencies.length && c0.r === d.rebates.length && c0.p === d.deposits.length) {
+    await query(`INSERT INTO app_meta (key, value) VALUES ('first_boot_at', now()::text) ON CONFLICT (key) DO NOTHING`);
+    await query(`INSERT INTO app_meta (key, value) VALUES ('boot_count', '1') ON CONFLICT (key) DO UPDATE SET value = (app_meta.value::int + 1)::text`);
+    return { dataset: d.dataset || 'original', agencies: d.agencies.length, rebates: d.rebates.length, deposits: d.deposits.length, reseeded: false };
+  }
   await tx(async (c) => {
     await c.query('TRUNCATE src_agencies, src_rebates, src_deposits');
     for (const [table, key, rows] of [['src_agencies', 'agency_id', d.agencies], ['src_rebates', 'rebate_id', d.rebates], ['src_deposits', 'deposit_id', d.deposits]]) {
       if (rows.length) await c.query(`INSERT INTO ${table} (${key}, row) SELECT x->>'${key}', x FROM jsonb_array_elements($1::jsonb) x`, [JSON.stringify(rows)]);
     }
-    await c.query(`INSERT INTO app_meta (key, value) VALUES ('dataset', $1), ('source_dir', $2), ('as_of', $3)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [d.dataset || 'original', d.source_dir || '', d.as_of]);
+    await c.query(`INSERT INTO app_meta (key, value) VALUES ('dataset', $1), ('source_dir', $2), ('as_of', $3), ('source_hash', $4)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [d.dataset || 'original', d.source_dir || '', d.as_of, hash]);
     // DB 지속성 확인용: 첫 기동 시각은 한 번만 기록, 기동 횟수는 매번 증가(재배포 후에도 남아 있어야 함)
     await c.query(`INSERT INTO app_meta (key, value) VALUES ('first_boot_at', now()::text) ON CONFLICT (key) DO NOTHING`);
     await c.query(`INSERT INTO app_meta (key, value) VALUES ('boot_count', '1') ON CONFLICT (key) DO UPDATE SET value = (app_meta.value::int + 1)::text`);
   });
-  return { dataset: d.dataset || 'original', agencies: d.agencies.length, rebates: d.rebates.length, deposits: d.deposits.length };
+  return { dataset: d.dataset || 'original', agencies: d.agencies.length, rebates: d.rebates.length, deposits: d.deposits.length, reseeded: true };
 }
 
 // c: 트랜잭션 연결. 주면 그 연결로 읽는다 — 트랜잭션이 연결을 쥔 채 풀에서 또 빌리면 동시 요청 때 풀(5개)이 서로를 기다리며 고갈된다.

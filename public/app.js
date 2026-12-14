@@ -927,7 +927,11 @@ async function startSession(forceNew = false) {
   setConn('wait');
   const slow = setTimeout(() => { $('#view').innerHTML = '<h1>첫 연결에 시간이 걸리고 있습니다</h1><p class="muted">작업 자료를 확인하는 중입니다. 잠시만 기다려 주세요.</p>'; }, 4000);
   try {
-    const out = await api('POST', '/api/session', forceNew || !SID ? {} : { session_id: SID }, { timeout: 60000, sid: SID, demo: false });
+    let out;
+    for (let attempt = 0; ; attempt++) { // 서버가 막 깨어나는 중(503)이거나 연결이 끊기면 몇 번 더 시도한다
+      try { out = await api('POST', '/api/session', forceNew || !SID ? {} : { session_id: SID }, { timeout: 60000, sid: SID, demo: false }); break; }
+      catch (e) { if (attempt >= 3 || !(e.status === 503 || e.code === 'NETWORK')) throw e; await new Promise((r) => setTimeout(r, 2000 * (attempt + 1))); }
+    }
     applyState(out.state);
     route();
   } catch (e) {
