@@ -342,7 +342,11 @@ function checklist(stats) {
     <div class="next-line">${goTo('다음: ' + next[0], next[1], 'btn primary')} <a href="#/agencies">지급 대상 검토</a></div>
     <ol class="checklist">${rows.map(([name, todo, info, path], i) => `<li class="${todo ? '' : 'checked'}">
       <span aria-hidden="true">${todo ? i + 1 : '✓'}</span>${goTo((todo ? '' : '완료, ') + name, path)}<small>${info}</small></li>`).join('')}</ol>
-    <p class="muted">판정은 규칙이, 결정은 사람이, 설명은 AI가 합니다.</p></section>`;
+    <p class="muted">판정은 규칙이, 결정은 사람이, 설명은 AI가 합니다.</p>
+    <aside class="scope-note" aria-label="이 사이트의 범위">
+      <b>업무 흐름을 보여주기 위해 간소화한 시연용 사이트입니다</b> ${tag('mock')}
+      <p>증빙 접수, 임원 승인, 계좌 확인, 송금은 버튼으로 대신합니다. 실제 운영이라면 증빙 파일 첨부와 승인자 기록이 있어야 다음 단계로 넘어가도록 만들어야 합니다.</p>
+    </aside></section>`;
 }
 
 function requestNext(r) {
