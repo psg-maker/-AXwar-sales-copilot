@@ -305,7 +305,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .brand { color: var(--ink); font-weight: 700; text-decoration: none; }
 #cp-resize { display: none; }
 @media (min-width: 1200px) {
-  body:not(.cp-closed) .layout { grid-template-columns: 192px minmax(0, 1fr) var(--cp-width, 380px); }
+  body:not(.cp-closed):not(.erp-split) .workspace { display: grid; grid-template-columns: minmax(0, 1fr) var(--cp-width, 380px); flex: 1; min-height: 0; }
   .copilot { position: relative; inset: auto; width: var(--cp-width, 380px); height: 100%; min-height: 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; box-shadow: none; overflow: visible; }
   .cp-log { min-height: 0; }
   .cp-chips button { white-space: normal; }
@@ -314,12 +314,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   #cp-resize:hover, #cp-resize:focus-visible { background: var(--accent); }
   body.erp-split .workspace { grid-template-columns: minmax(0, 1fr) minmax(380px, 32%); }
   body.erp-split .layout { grid-template-columns: 168px minmax(0, 1fr); overflow: hidden; }
-  body.erp-split:not(.cp-closed) .layout { grid-template-columns: 168px minmax(0, 1fr); }
   body.erp-split .copilot { position: fixed; inset: auto 20px 72px auto; width: var(--cp-width, 380px); height: min(560px, calc(100dvh - 120px)); border: 1px solid #98a2b3; border-radius: 12px; box-shadow: 0 12px 32px rgba(28, 35, 48, .22); }
 }
-@media (max-width: 899px) {
-  body.erp-tab:not(.cp-closed) .layout { display: grid; }
-}
+
 
 /* 자동 시연(public/demo.js): 실제 화면 위에 뜨는 진행 배너·단계별 PASS/FAIL 패널 */
 .demo-opt { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
@@ -412,7 +409,17 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   .brief-text { font-size: 15px; }
   .ptabs { flex-wrap: nowrap; overflow-x: auto; }
   .ptab { flex: 0 0 auto; padding: 10px 10px; }
-  .plist { max-height: none; }
+}
+
+#menu-toggle { display: none; }
+@media (max-width: 899px) {
+  #menu-toggle { display: block; width: 100%; text-align: left; background: #202628; border-radius: 0; padding-inline: 16px; }
+  #menu-toggle::after { content: " ▾"; }
+  #menu-toggle[aria-expanded="true"]::after { content: " ▴"; }
+  #menu-toggle[aria-expanded="false"] + .side { display: none; }
+  #menu-toggle[aria-expanded="true"] + .side .legend { display: block; flex-basis: 100%; padding-top: 4px; }
+  button, #menu-toggle, #refs-toggle, .demo-menu > summary, .btn, .side a, .subtabs a, .demo-opt, details > summary { min-height: 44px; }
+  .plist { max-height: min(30dvh, 14rem); overflow-y: auto; }
 }
 
 /* 상단 한 줄: 시연 도구는 접어 둔다 */
